@@ -81,3 +81,25 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
 
     ev["sources"]["gnomad"] = "not_queried"; ev["missing"].append("gnomad")
     return add_labels(ev) if "structure" in ev else ev
+
+
+
+
+
+def finalize(ev):
+    cv = ev.get("clinvar")
+    if cv and not cv["classification"].lower().startswith(("pathogenic", "likely pathogenic")):
+        cv.pop("conditions", None)          # evaluated-for, not caused-by
+    st = ev.get("structure")
+    if st and st["plddt_band"] in ("low", "very low"):
+        st["burial"] = "not reliable (low structure confidence at this residue)"
+    if "protein" in ev:
+        ev["protein"].pop("ref_check", None)   # app handles mismatches before this point
+    return ev
+
+SYSTEM += """
+- not_queried means we did not check that source. Never say it was 'not available'."""
+
+for args in [("TP53","P",72,"R"), ("TP53","R",175,"H")]:
+    ev = finalize(build_evidence(*args, clinvar_df))
+    print(args, "\n", explain(ev), "\n" + "-"*60)
