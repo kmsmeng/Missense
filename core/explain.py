@@ -1,8 +1,8 @@
-import copy
 import os
 import json
 from google import genai
 from google.genai import types
+
 
 # 1. Set your Gemini API key
 # Replace the placeholder with your actual key.
