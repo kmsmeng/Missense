@@ -1,4 +1,37 @@
 import copy
+import os
+import json
+from google import genai
+from google.genai import types
+
+# 1. Set your Gemini API key
+# Replace the placeholder with your actual key.
+os.environ["GEMINI_API_KEY"] = os.getenv("GEMINI_API_KEY")
+
+client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+
+# 3. Instructions for explaining the evidence
+SYSTEM = """You explain genetic variants to a student audience.
+- Use ONLY facts present in the evidence JSON. Never add outside facts.
+- State what each source says separately, then say whether they agree.
+- If a source is listed as missing or not_queried, say it was
+  not available or not checked. Do not guess.
+- Mention structure confidence (pLDDT) as a reliability note,
+  and say so when it is low.
+- Never give a diagnosis, risk estimate, or medical advice.
+- Write 150 to 250 words in plain language. Define jargon once.
+- End with one line: this is a research and education tool,
+  not clinical advice."""
+
+SYSTEM += """
+- For structure, report the plddt_band and burial labels in words. Do not print raw field names like rel_sasa.
+- Do not explain what burial or confidence implies biologically unless the JSON says so."""
+
+SYSTEM += """
+- not_queried means we did not check that source. Never say it was 'not available'."""
+
+
+
 
 def explain(ev):
     resp = client.models.generate_content(
@@ -14,37 +47,3 @@ def explain(ev):
     )
     assert resp.candidates[0].finish_reason.name == "STOP", "truncated"
     return resp.text
-
-test = copy.deepcopy(evidence)
-del test["clinvar"]                    # simulate ClinVar failing
-test["sources"]["clinvar"] = "timeout"
-test["missing"] = ["clinvar", "gnomad"]
-
-print(explain(test))
-
-
-
-
-
-
-
-
-
-
-def add_labels(ev):
-    p = ev["structure"]["plddt"]
-    ev["structure"]["plddt_band"] = (
-        "very high" if p > 90 else "confident" if p > 70
-        else "low" if p > 50 else "very low")
-    s = ev["structure"]["rel_sasa"]
-    ev["structure"]["burial"] = (
-        "buried" if s < 0.2 else "partly exposed" if s < 0.5 else "exposed")
-    return ev
-
-evidence = add_labels(evidence)
-
-SYSTEM += """
-- For structure, report the plddt_band and burial labels in words. Do not print raw field names like rel_sasa.
-- Do not explain what burial or confidence implies biologically unless the JSON says so."""
-
-print(explain(evidence))

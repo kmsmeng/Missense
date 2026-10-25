@@ -1,7 +1,33 @@
 from Bio.SeqUtils import seq3
+from Bio.PDB import PDBParser
+from Bio.PDB.SASA import ShrakeRupley
+import requests
+import re # python built in regular expression (regex) library
+import pandas as pd
+import io
+
+
+
+def add_labels(ev):
+    p = ev["structure"]["plddt"]
+    ev["structure"]["plddt_band"] = (
+        "very high" if p > 90 else "confident" if p > 70
+        else "low" if p > 50 else "very low")
+    s = ev["structure"]["rel_sasa"]
+    ev["structure"]["burial"] = (
+        "buried" if s < 0.2 else "partly exposed" if s < 0.5 else "exposed")
+    return ev
+
+
+
 
 # theoretical max accessible area per residue type (square angstroms), quoted
 # from memory from Tien et al. 2013: verify before relying on it
+
+# MAX_ASA contains the maximum solvent-accessible surface area (ASA) for each amino acid in a protein, typically measured in square ångströms (A˚^2).
+
+# It is commonly used in protein structure analysis to calculate the relative solvent accessibility (RSA) of amino acids.
+
 MAX_ASA = dict(A=129, R=274, N=195, D=193, C=167, E=223, Q=225, G=104, H=224, I=197,
                L=201, K=236, M=224, F=240, P=159, S=155, T=172, W=285, Y=263, V=174)
 
@@ -17,6 +43,8 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
             ev["missing"].append(name)
 
     # 1. UniProt: if this fails there is nothing to build on
+    
+    # searches for the gene in uniprot database and selects the primary accession gene based on query parameters
     try:
         r = requests.get("https://rest.uniprot.org/uniprotkb/search", timeout=10, params={
             "query": f"gene_exact:{gene} AND organism_id:9606 AND reviewed:true",
@@ -28,10 +56,14 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
     if not results:
         mark("uniprot", "no_record"); return ev
     acc, seq = results[0]["primaryAccession"], results[0]["sequence"]["value"]
+
+
+    # Checks if the seq length at mutation/change is longer then the actual sequence or if the given reference/initial AA at the given length matches the actual AA at that position
     if pos > len(seq) or seq[pos - 1] != ref:
         actual = seq[pos - 1] if pos <= len(seq) else None
         ev["protein"] = {"uniprot": acc, "length": len(seq), "ref_check": f"mismatch (actual: {actual})"}
         mark("uniprot", "ok"); return ev
+    
     mark("uniprot", "ok")
     ev["protein"] = {"uniprot": acc, "length": len(seq), "ref_check": "ok"}
 
@@ -40,20 +72,35 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
         pred = requests.get(f"https://alphafold.ebi.ac.uk/api/prediction/{acc}", timeout=15).json()[0]
         pdb = requests.get(pred["pdbUrl"], timeout=60).text
         with open(f"AF-{acc}.pdb", "w") as f: f.write(pdb)
+
         model = PDBParser(QUIET=True).get_structure("af", f"AF-{acc}.pdb")[0]
+
+        # SASA = Solvent Accessible Surface Area. In protein biology, SASA measures how much of a protein's surface is accessible to the surrounding solvent, usually water.
+        # Shrake–Rupley is a numerical algorithm for estimating SASA.
         ShrakeRupley().compute(model, level="R")
         res = model["A"][pos]
         ev["structure"] = {"plddt": round(res["CA"].get_bfactor(), 1),
                            "mean_plddt": pred["globalMetricValue"],
                            "rel_sasa": round(res.sasa / MAX_ASA[ref], 2)}
         mark("alphafold", "ok")
+
     except Exception:
         mark("alphafold", "timeout"); pred = None
 
+
     # 3. AlphaMissense
     try:
+        # calls for alpha-missense annotations of the given pred protein structure
         am = pd.read_csv(io.StringIO(requests.get(pred["amAnnotationsUrl"], timeout=30).text))
         row = am[am["protein_variant"] == f"{ref}{pos}{alt}"]
+
+        # also get the alpha-missense annotatios for all the possible amino-acid and their missense mutation (for the extended detailed bashboard, if you plan to have that)
+        """
+        # code here for that implementation
+        """
+
+        ## NOTE: do you also want to have the protein variant info or no
+
         if row.empty:
             mark("alphamissense", "no_record")
         else:
@@ -64,10 +111,15 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
     except Exception:
         mark("alphamissense", "timeout")
 
+
+
     # 4. ClinVar (local file, so only "ok" or "no_record")
     key = f"(p.{seq3(ref)}{pos}{seq3(alt)})"
+
     hit = clinvar_df[(clinvar_df["GeneSymbol"] == gene)
                      & clinvar_df["Name"].str.contains(key, regex=False)]
+
+
     if hit.empty:
         mark("clinvar", "no_record")
     else:
@@ -96,10 +148,3 @@ def finalize(ev):
     if "protein" in ev:
         ev["protein"].pop("ref_check", None)   # app handles mismatches before this point
     return ev
-
-SYSTEM += """
-- not_queried means we did not check that source. Never say it was 'not available'."""
-
-for args in [("TP53","P",72,"R"), ("TP53","R",175,"H")]:
-    ev = finalize(build_evidence(*args, clinvar_df))
-    print(args, "\n", explain(ev), "\n" + "-"*60)
