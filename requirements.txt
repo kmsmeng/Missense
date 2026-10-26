@@ -4,3 +4,4 @@ requests
 pyarrow
 google-genai
 python-dotenv
+streamlit
