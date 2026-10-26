@@ -5,6 +5,7 @@ import requests
 import re # python built in regular expression (regex) library
 import pandas as pd
 import io
+import os
 
 
 
@@ -69,11 +70,16 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
 
     # 2. AlphaFold structure + AlphaMissense (same API response)
     try:
+        
         pred = requests.get(f"https://alphafold.ebi.ac.uk/api/prediction/{acc}", timeout=15).json()[0]
-        pdb = requests.get(pred["pdbUrl"], timeout=60).text
-        with open(f"AF-{acc}.pdb", "w") as f: f.write(pdb)
 
-        model = PDBParser(QUIET=True).get_structure("af", f"AF-{acc}.pdb")[0]
+        os.makedirs("data/cache", exist_ok=True)
+        pdb_path = f"data/cache/AF-{acc}.pdb"
+        if not os.path.exists(pdb_path):
+            with open(pdb_path, "w") as f:
+                f.write(requests.get(pred["pdbUrl"], timeout=60).text)
+        model = PDBParser(QUIET=True).get_structure("af", pdb_path)[0]
+
 
         # SASA = Solvent Accessible Surface Area. In protein biology, SASA measures how much of a protein's surface is accessible to the surrounding solvent, usually water.
         # Shrake–Rupley is a numerical algorithm for estimating SASA.
@@ -145,6 +151,9 @@ def finalize(ev):
     st = ev.get("structure")
     if st and st["plddt_band"] in ("low", "very low"):
         st["burial"] = "not reliable (low structure confidence at this residue)"
-    if "protein" in ev:
-        ev["protein"].pop("ref_check", None)   # app handles mismatches before this point
+    if "protein" in ev and ev["protein"].get("ref_check") == "ok":
+        ev["protein"].pop("ref_check")
     return ev
+
+
+
