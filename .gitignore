@@ -1,4 +1,3 @@
 .mutenv
 .env
 data/
-*.pdb

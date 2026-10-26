@@ -5,3 +5,4 @@ pyarrow
 google-genai
 python-dotenv
 streamlit
+py3Dmol

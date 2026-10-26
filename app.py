@@ -8,6 +8,11 @@ from core.parse import parse_variant, VariantParseError
 from core.evidence import build_evidence, finalize
 from core.explain import explain, ExplanationError
 
+# 3d viewer using the py3Dmol
+import streamlit.components.v1 as components
+from core.viewer import structure_html
+
+
 st.set_page_config(page_title="VariantLens", layout="wide")
 
 
@@ -16,8 +21,9 @@ def load_clinvar():
     return pd.read_parquet("data/clinvar_slim.parquet")
 
 
+
 # the leading underscore tells Streamlit not to hash the big dataframe
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=600)
 def get_evidence(gene, ref, pos, alt, _df):
     return finalize(build_evidence(gene, ref, pos, alt, _df))
 
@@ -60,6 +66,16 @@ if go:
         st.stop()
 
     st.subheader(f"{v.gene} {v.ref}{v.pos}{v.alt}")
+
+    # 3d viewer using py3Dmol
+    if ev["sources"].get("alphafold") == "ok":
+        pdb_path = f"data/cache/AF-{ev['protein']['uniprot']}.pdb"
+        components.html(structure_html(pdb_path, v.pos), height=470)
+        st.caption("Colored by AlphaFold confidence (pLDDT): blue = high, red = low. "
+                   "The mutated residue is shown in magenta.")
+    else:
+        st.info("The 3D structure could not be loaded, but the evidence below is still available.")
+
     try:
         with st.spinner("Writing the explanation..."):
             st.markdown(explain(ev))
