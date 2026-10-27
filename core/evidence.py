@@ -104,6 +104,8 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
         """
         # code here for that implementation
         """
+        scan = am[am["protein_variant"].str.match(rf"^{ref}{pos}[A-Z]$")]
+        ev["scan"] = {v[-1]: float(s) for v, s in zip(scan["protein_variant"], scan["am_pathogenicity"])}
 
         ## NOTE: do you also want to have the protein variant info or no
 
