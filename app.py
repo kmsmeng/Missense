@@ -12,6 +12,9 @@ from core.explain import explain, ExplanationError
 import streamlit.components.v1 as components
 from core.viewer import structure_html
 
+# chart plot
+import plotly.graph_objects as go
+
 
 st.set_page_config(page_title="VariantLens", layout="wide")
 
@@ -34,9 +37,9 @@ st.caption("Research and education tool, not clinical advice.")
 with st.form("lookup"):
     text = st.text_input("Protein variant", value="TP53 R175H",
                          help="A gene and a protein change, e.g. TP53 R175H")
-    go = st.form_submit_button("Explain")
+    submitted = st.form_submit_button("Explain")
 
-if go:
+if submitted:
     try:
         v = parse_variant(text)
     except VariantParseError as e:
@@ -76,11 +79,36 @@ if go:
     else:
         st.info("The 3D structure could not be loaded, but the evidence below is still available.")
 
-    try:
-        with st.spinner("Writing the explanation..."):
-            st.markdown(explain(ev))
-    except ExplanationError as e:
-        st.warning(str(e))   # the evidence below is still useful without the text
 
-    with st.expander("Evidence behind this explanation"):
-        st.json(ev)
+    # chart plot section using plotly
+    if "scan" in ev:
+        aas = sorted(ev["scan"])
+        scores = [ev["scan"][a] for a in aas]
+        fig = go.Figure(go.Bar(
+            x=aas, y=scores,
+            marker=dict(color=scores, colorscale="RdBu_r", cmin=0, cmax=1,
+                        line=dict(width=[3 if a == v.alt else 0 for a in aas], color="black")),
+        ))
+        fig.add_hline(y=0.34, line_dash="dot")
+        fig.add_hline(y=0.564, line_dash="dot")
+        fig.update_layout(title=f"All substitutions at {v.ref}{v.pos} (AlphaMissense)",
+                          xaxis_title="New amino acid", yaxis_title="Pathogenicity score",
+                          yaxis_range=[0, 1], height=320, margin=dict(t=50, b=40))
+        st.plotly_chart(fig, use_container_width=True)
+        st.caption("Your variant has a black outline. Dotted lines mark approximate class "
+                   "cutoffs (below about 0.34 likely benign, above about 0.56 likely pathogenic).")
+
+
+    # explanation section from api form the data collected on mutation (comment for now as we run test runs of gene mutation input and dont wanna exhust the api tokens and all)
+    # try:
+    #     with st.spinner("Writing the explanation..."):
+    #         # st.markdown(explain(ev))
+
+    #         # Since the scan is for the chart, not for the explanation, don’t send it to the model. Extra numbers invite the model to comment on them, and every extra sentence is another one to verify.
+    #         st.markdown(explain({k: val for k, val in ev.items() if k != "scan"}))
+
+    # except ExplanationError as e:
+    #     st.warning(str(e))   # the evidence below is still useful without the text
+
+    # with st.expander("Evidence behind this explanation"):
+    #     st.json(ev)
