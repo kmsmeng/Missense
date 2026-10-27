@@ -14,6 +14,7 @@ from core.viewer import structure_html
 
 # chart plot
 import plotly.graph_objects as go
+from core.aa import AA
 
 
 st.set_page_config(page_title="VariantLens", layout="wide")
@@ -81,22 +82,46 @@ if submitted:
 
 
     # chart plot section using plotly
+    # if "scan" in ev:
+    #     aas = sorted(ev["scan"])
+    #     scores = [ev["scan"][a] for a in aas]
+    #     fig = go.Figure(go.Bar(
+    #         x=aas, y=scores,
+    #         marker=dict(color=scores, colorscale="RdBu_r", cmin=0, cmax=1,
+    #                     line=dict(width=[3 if a == v.alt else 0 for a in aas], color="black")),
+    #     ))
+    #     fig.add_hline(y=0.34, line_dash="dot")
+    #     fig.add_hline(y=0.564, line_dash="dot")
+    #     fig.update_layout(title=f"All substitutions at {v.ref}{v.pos} (AlphaMissense)",
+    #                       xaxis_title="New amino acid", yaxis_title="Pathogenicity score",
+    #                       yaxis_range=[0, 1], height=320, margin=dict(t=50, b=40))
+    #     st.plotly_chart(fig, use_container_width=True)
+    #     st.caption("Your variant has a black outline. Dotted lines mark approximate class "
+    #                "cutoffs (below about 0.34 likely benign, above about 0.56 likely pathogenic).")
     if "scan" in ev:
         aas = sorted(ev["scan"])
         scores = [ev["scan"][a] for a in aas]
         fig = go.Figure(go.Bar(
-            x=aas, y=scores,
+            x=[f"{a}<br>{AA[a][0]}" for a in aas],      # "H" over "His"
+            y=scores,
+            customdata=[AA[a][1] for a in aas],          # full name for the tooltip
+            hovertemplate="%{customdata}: %{y:.3f}<extra></extra>",
             marker=dict(color=scores, colorscale="RdBu_r", cmin=0, cmax=1,
                         line=dict(width=[3 if a == v.alt else 0 for a in aas], color="black")),
         ))
         fig.add_hline(y=0.34, line_dash="dot")
         fig.add_hline(y=0.564, line_dash="dot")
+        # zone labels at the right edge, centered in each band
+        for y, text in [(0.17, "Likely benign"), (0.45, "Ambiguous"), (0.78, "Likely pathogenic")]:
+            fig.add_annotation(xref="paper", yref="y", x=1.01, y=y, text=text,
+                               showarrow=False, xanchor="left")
         fig.update_layout(title=f"All substitutions at {v.ref}{v.pos} (AlphaMissense)",
                           xaxis_title="New amino acid", yaxis_title="Pathogenicity score",
-                          yaxis_range=[0, 1], height=320, margin=dict(t=50, b=40))
+                          yaxis_range=[0, 1], height=340,
+                          margin=dict(t=50, b=40, r=130))
         st.plotly_chart(fig, use_container_width=True)
-        st.caption("Your variant has a black outline. Dotted lines mark approximate class "
-                   "cutoffs (below about 0.34 likely benign, above about 0.56 likely pathogenic).")
+        st.caption("Your variant has a black outline. Zone boundaries are approximate cutoffs "
+                   "(about 0.34 and 0.56).")
 
 
     # explanation section from api form the data collected on mutation (comment for now as we run test runs of gene mutation input and dont wanna exhust the api tokens and all)
