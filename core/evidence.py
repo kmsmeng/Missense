@@ -101,6 +101,7 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
         row = am[am["protein_variant"] == f"{ref}{pos}{alt}"]
 
         # also get the alpha-missense annotatios for all the possible amino-acid and their missense mutation (for the extended detailed bashboard, if you plan to have that)
+        # reports the alphamissense mutation score annotation of every possible aa at specfied aa position / residue position 
         """
         # code here for that implementation
         """
