@@ -13,4 +13,6 @@ def structure_html(pdb_path, pos, width=650, height=450):
     view.addStyle({"resi": pos}, {"stick": {"color": "magenta", "radius": 0.35}})
     view.addStyle({"resi": pos}, {"sphere": {"color": "magenta", "scale": 0.5}})
     view.zoomTo({"resi": pos})
+    view.zoom(0.2)
+    # view.zoomTo()
     return view._make_html()
