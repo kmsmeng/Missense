@@ -81,23 +81,6 @@ if submitted:
         st.info("The 3D structure could not be loaded, but the evidence below is still available.")
 
 
-    # chart plot section using plotly
-    # if "scan" in ev:
-    #     aas = sorted(ev["scan"])
-    #     scores = [ev["scan"][a] for a in aas]
-    #     fig = go.Figure(go.Bar(
-    #         x=aas, y=scores,
-    #         marker=dict(color=scores, colorscale="RdBu_r", cmin=0, cmax=1,
-    #                     line=dict(width=[3 if a == v.alt else 0 for a in aas], color="black")),
-    #     ))
-    #     fig.add_hline(y=0.34, line_dash="dot")
-    #     fig.add_hline(y=0.564, line_dash="dot")
-    #     fig.update_layout(title=f"All substitutions at {v.ref}{v.pos} (AlphaMissense)",
-    #                       xaxis_title="New amino acid", yaxis_title="Pathogenicity score",
-    #                       yaxis_range=[0, 1], height=320, margin=dict(t=50, b=40))
-    #     st.plotly_chart(fig, use_container_width=True)
-    #     st.caption("Your variant has a black outline. Dotted lines mark approximate class "
-    #                "cutoffs (below about 0.34 likely benign, above about 0.56 likely pathogenic).")
     if "scan" in ev:
         aas = sorted(ev["scan"])
         scores = [ev["scan"][a] for a in aas]
