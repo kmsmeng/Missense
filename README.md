@@ -4,7 +4,52 @@ Application Name Idea: Varient Lens, ....
 
 This is an bioinformatics application useful for research and educational purposes.
 
-for now the features
+
+
+
+
+## How the pipeline works
+
+You enter a protein-level variant such as `TP53 R175H`: a gene, the original amino acid, its position along the protein, and the new amino acid. This is not DNA-level notation. The app first asks **UniProt**, a protein database, for the reviewed human protein belonging to that gene. UniProt returns the protein's ID (P04637 for TP53) and its amino-acid sequence, which we use to confirm that the original amino acid you typed really sits at that position. If it does not, the app stops and says what the residue actually is.
+
+The UniProt ID is then used to query the **AlphaFold Protein Structure Database**, which returns the predicted 3D structure of the normal, unmutated protein, plus **pLDDT**, a per-residue score from 0 to 100 showing how confident AlphaFold is in the local structure. The same response links to the **AlphaMissense** file for that protein, which holds a predicted pathogenicity score (0 to 1) and a class (likely benign, ambiguous, likely pathogenic) for every possible single amino-acid substitution at every position. From it we take the score for your variant and all 19 possible substitutions at that residue, which feed the chart. These scores are model predictions, not lab measurements, and the score is not a confidence value. The 3D view shows the original protein with your residue highlighted. It does not show a mutated structure, because predicting how one substitution changes the fold is not something AlphaFold is reliable at.
+
+We then check **ClinVar**, a public archive of variant classifications submitted by clinical laboratories, research groups and expert panels. It contains every category: pathogenic, likely pathogenic, uncertain, conflicting, likely benign and benign. Evidence behind entries varies a lot, so we also report each entry's review status, and an absent entry means only that ClinVar has no record, not that the variant is harmless. ClinVar is read from a local, slimmed copy of its bulk file, not queried live.
+
+All of this is gathered into one JSON **evidence object**, with a status for every source (`ok`, `timeout`, `no_record`, `not_queried`) and labels computed in code. The object, without the chart data, is the only thing sent to the language model, which writes a plain-language explanation constrained to it. The same object is shown in the app so every sentence can be checked against its source.
+
+## Audience and features
+
+**Intended audience:** students and early-career researchers who meet a variant name in a paper, lecture or report and want to see what public evidence exists and how to read it. VariantLens is an educational and exploratory tool. It is not designed for patients, clinicians or any medical decision.
+
+**Built:**
+- Variant input in one-letter, three-letter and `p.` formats, with validation and clear error messages
+- Reference-residue check against the canonical UniProt sequence
+- Evidence from UniProt, AlphaFold, AlphaMissense and ClinVar, with honest per-source status
+- Interactive AlphaFold structure colored by pLDDT, with the residue highlighted
+- Chart of AlphaMissense scores for all 19 substitutions at the position
+- Plain-language explanation constrained to the evidence, plus an expandable view of the exact evidence
+
+**Planned for now:**
+- Sample-variant buttons and a short "how to read this" legend
+- Protein domain and region context from UniProt annotations
+- A whole-protein view of average AlphaMissense score per position, with the variant marked
+- Cached AlphaMissense data and separate failure statuses for AlphaFold and AlphaMissense
+- Automated tests for parsing and evidence building
+
+## Possible features for researchers
+
+These would make the tool useful for actual research work. Their order reflects value for effort, and each should only ship if it can be verified.
+
+- **Export:** download the evidence object as JSON or CSV, with source names and data versions and dates, for reproducibility.
+- **Batch mode:** upload a list of variants and get a table of evidence, with the explanation optional.
+- **gnomAD population frequency:** a strong additional signal, but it needs genomic coordinates, so it requires a protein-to-genome mapping step.
+- **DNA-level input:** accept HGVS `c.` notation, with transcript selection.
+- **Compare variants:** show two or more variants side by side.
+- **Experimental structures:** show PDB structures alongside the AlphaFold prediction, including ligand and DNA context where present.
+- **Literature links:** point to PubMed or ClinVar submissions for the variant.
+- **Stability predictions:** use a dedicated stability tool for the effect of a substitution on folding. This needs careful validation, and we will not claim it without that.
+
 ==================================================================================================
 ==================================================================================================
 ==================================================================================================
