@@ -10,7 +10,7 @@ from core.explain import explain, ExplanationError
 
 # 3d viewer using the py3Dmol
 import streamlit.components.v1 as components
-from core.viewer import structure_html
+from core.viewer import structure_html, placeholder_html
 
 # chart plot
 import plotly.graph_objects as go
@@ -72,20 +72,16 @@ with st.form("lookup"):
                          help="A gene and a protein change, e.g. TP53 R175H")
     submitted = st.form_submit_button("Explain")
 
-# if submitted or st.session_state.pop("run_now", False):
-if submitted or st.session_state.pop("run_now", False):
-    # st.write("Selected variant:", text)
-    with st.expander("How to read this page"):
-        st.markdown("""
-- **Explanation:** written by a language model from the evidence below and nothing else. The evidence is at the bottom of the page so you can check it.
-- **3D structure:** AlphaFold's *prediction* of the normal protein, not a mutated one. Blue regions are confident and red regions are uncertain. Your residue is magenta.
-- **Chart:** AlphaMissense's predicted pathogenicity for every possible swap at this position, from 0 (likely benign) to 1 (likely pathogenic). These are model predictions, not lab results.
-- **ClinVar:** classifications submitted by labs and expert panels. "Reviewed by expert panel" is stronger evidence than a single submitter. No entry means no record, not harmless.
-- **Not checked:** population frequency (gnomAD) isn't queried yet.
-""")
 
 
+run = submitted or st.session_state.pop("run_now", False)
 
+viewer_slot = st.empty()
+with viewer_slot.container():
+    components.html(placeholder_html(), height=470)
+
+# if run:
+    
 
 
 
@@ -124,13 +120,23 @@ if submitted:
     st.subheader(f"{v.gene} {v.ref}{v.pos}{v.alt}")
 
     # 3d viewer using py3Dmol
-    if ev["sources"].get("alphafold") == "ok":
-        pdb_path = f"data/cache/AF-{ev['protein']['uniprot']}.pdb"
-        components.html(structure_html(pdb_path, v.pos), height=470)
-        st.caption("Colored by AlphaFold confidence (pLDDT): blue = high, red = low. "
-                   "The mutated residue is shown in magenta.")
-    else:
-        st.info("The 3D structure could not be loaded, but the evidence below is still available.")
+    # if ev["sources"].get("alphafold") == "ok":
+    #     pdb_path = f"data/cache/AF-{ev['protein']['uniprot']}.pdb"
+    #     components.html(structure_html(pdb_path, v.pos), height=470)
+    #     st.caption("Colored by AlphaFold confidence (pLDDT): blue = high, red = low. "
+    #                "The mutated residue is shown in magenta.")
+    # else:
+    #     st.info("The 3D structure could not be loaded, but the evidence below is still available.")
+
+    with viewer_slot.container():
+        st.subheader(f"{v.gene} {v.ref}{v.pos}{v.alt}")
+        if ev["sources"].get("alphafold") == "ok":
+            pdb_path = f"data/cache/AF-{ev['protein']['uniprot']}.pdb"
+            components.html(structure_html(pdb_path, v.pos), height=470)
+            st.caption("Colored by AlphaFold confidence (pLDDT): blue = high, red = low. "
+                        "The mutated residue is shown in magenta.")
+        else:
+            st.info("The 3D structure could not be loaded, but the evidence below is still available.")
 
 
     if "scan" in ev:
