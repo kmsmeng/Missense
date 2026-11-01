@@ -16,6 +16,9 @@ from core.viewer import structure_html
 import plotly.graph_objects as go
 from core.aa import AA
 
+# alphamissense heatmap
+from core.heatmap import load_matrix, make_heatmap
+
 
 st.set_page_config(page_title="VariantLens", layout="wide")
 
@@ -24,6 +27,11 @@ st.set_page_config(page_title="VariantLens", layout="wide")
 def load_clinvar():
     return pd.read_parquet("data/clinvar_slim.parquet")
 
+
+# cache for heatmap matrix
+@st.cache_data(show_spinner=False)
+def get_matrix(acc):
+    return load_matrix(acc)
 
 
 # the leading underscore tells Streamlit not to hash the big dataframe
@@ -35,10 +43,54 @@ def get_evidence(gene, ref, pos, alt, _df):
 st.title("VariantLens")
 st.caption("Research and education tool, not clinical advice.")
 
+
+
+
+
+# with st.form("lookup"):
+#     text = st.text_input("Protein variant", value="TP53 R175H",
+#                          help="A gene and a protein change, e.g. TP53 R175H")
+#     submitted = st.form_submit_button("Explain")
+
+
+SAMPLES = {
+    "TP53 R175H": "Cancer hotspot, pathogenic",
+    "TP53 P72R": "Common variant, benign",
+}
+
+def pick(sample):
+    st.session_state["variant_text"] = sample
+    st.session_state["run_now"] = True
+
+st.write("Try an example:")
+cols = st.columns(len(SAMPLES))
+for col, (sample, note) in zip(cols, SAMPLES.items()):
+    col.button(f"{sample}  ·  {note}", on_click=pick, args=(sample,))
+
 with st.form("lookup"):
-    text = st.text_input("Protein variant", value="TP53 R175H",
+    text = st.text_input("Protein variant", value="TP53 R175H", key="variant_text",
                          help="A gene and a protein change, e.g. TP53 R175H")
     submitted = st.form_submit_button("Explain")
+
+# if submitted or st.session_state.pop("run_now", False):
+if submitted or st.session_state.pop("run_now", False):
+    # st.write("Selected variant:", text)
+    with st.expander("How to read this page"):
+        st.markdown("""
+- **Explanation:** written by a language model from the evidence below and nothing else. The evidence is at the bottom of the page so you can check it.
+- **3D structure:** AlphaFold's *prediction* of the normal protein, not a mutated one. Blue regions are confident and red regions are uncertain. Your residue is magenta.
+- **Chart:** AlphaMissense's predicted pathogenicity for every possible swap at this position, from 0 (likely benign) to 1 (likely pathogenic). These are model predictions, not lab results.
+- **ClinVar:** classifications submitted by labs and expert panels. "Reviewed by expert panel" is stronger evidence than a single submitter. No entry means no record, not harmless.
+- **Not checked:** population frequency (gnomAD) isn't queried yet.
+""")
+
+
+
+
+
+
+
+
 
 if submitted:
     try:
@@ -107,7 +159,16 @@ if submitted:
                    "(about 0.34 and 0.56).")
 
 
-    # explanation section from api form the data collected on mutation (comment for now as we run test runs of gene mutation input and dont wanna exhust the api tokens and all)
+    # alphamissense heatmap
+    if ev["sources"].get("alphamissense") == "ok":
+        matrix, ref_seq = get_matrix(ev["protein"]["uniprot"])
+        st.plotly_chart(make_heatmap(matrix, ref_seq, v.pos, v.alt), use_container_width=True)
+        st.caption("Every possible substitution across the protein. Your variant is the cell "
+                   "with the thick outline; black cells are the original residue. "
+                   "Drag the slider underneath to move along the protein.")
+
+
+    # # explanation section from api form the data collected on mutation (comment for now as we run test runs of gene mutation input and dont wanna exhust the api tokens and all)
     # try:
     #     with st.spinner("Writing the explanation..."):
     #         # st.markdown(explain(ev))
@@ -118,5 +179,5 @@ if submitted:
     # except ExplanationError as e:
     #     st.warning(str(e))   # the evidence below is still useful without the text
 
-    # with st.expander("Evidence behind this explanation"):
-    #     st.json(ev)
+    with st.expander("Evidence behind this explanation"):
+        st.json(ev)

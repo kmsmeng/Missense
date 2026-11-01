@@ -97,7 +97,17 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
     # 3. AlphaMissense
     try:
         # calls for alpha-missense annotations of the given pred protein structure
-        am = pd.read_csv(io.StringIO(requests.get(pred["amAnnotationsUrl"], timeout=30).text))
+        # am = pd.read_csv(io.StringIO(requests.get(pred["amAnnotationsUrl"], timeout=30).text))
+        am_path = f"data/cache/AM-{acc}.csv"
+        if not os.path.exists(am_path):
+            r = requests.get(pred["amAnnotationsUrl"], timeout=30)
+            r.raise_for_status()
+            with open(am_path, "w") as f:
+                f.write(r.text)
+        am = pd.read_csv(am_path)
+
+
+
         row = am[am["protein_variant"] == f"{ref}{pos}{alt}"]
 
         # also get the alpha-missense annotatios for all the possible amino-acid and their missense mutation (for the extended detailed bashboard, if you plan to have that)

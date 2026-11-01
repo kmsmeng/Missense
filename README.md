@@ -8,6 +8,12 @@ This is an bioinformatics application useful for research and educational purpos
 
 
 
+more features to add:
+
+input tp53(thats the gene that encodes for protein 'p53'(a critical tumor suppressor transcription factor))
+-----> it outputs the whole genetic code sequence
+
+
 ## How the pipeline works
 
 You enter a protein-level variant such as `TP53 R175H`: a gene, the original amino acid, its position along the protein, and the new amino acid. This is not DNA-level notation. The app first asks **UniProt**, a protein database, for the reviewed human protein belonging to that gene. UniProt returns the protein's ID (P04637 for TP53) and its amino-acid sequence, which we use to confirm that the original amino acid you typed really sits at that position. If it does not, the app stops and says what the residue actually is.
