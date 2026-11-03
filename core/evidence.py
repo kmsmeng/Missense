@@ -66,7 +66,18 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
         mark("uniprot", "ok"); return ev
     
     mark("uniprot", "ok")
-    ev["protein"] = {"uniprot": acc, "length": len(seq), "ref_check": "ok"}
+    # ev["protein"] = {"uniprot": acc, "length": len(seq), "ref_check": "ok"}
+
+
+    # I believe the name sits at proteinDescription -> recommendedName -> fullName -> value;
+    # .get() with defaults means a different shape gives None and doesn't crash
+    name = (results[0].get("proteinDescription", {})
+                      .get("recommendedName", {})
+                      .get("fullName", {})
+                      .get("value"))
+    ev["protein"] = {"uniprot": acc, "length": len(seq), "name": name, "ref_check": "ok"}
+
+
 
     # 2. AlphaFold structure + AlphaMissense (same API response)
     try:

@@ -19,10 +19,15 @@ from core.heatmap import load_matrix, make_heatmap
 import plotly.graph_objects as go
 from core.aa import AA
 
-
+# css style
+from core.style import inject_css, header_html
 
 
 st.set_page_config(page_title="VariantLens", layout="wide")
+inject_css()
+
+header_slot = st.empty()
+header_slot.markdown(header_html(), unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -60,8 +65,8 @@ def pick(sample):
 
 
 # header and input
-st.title("VariantLens")
-st.caption("Research and education tool, not clinical advice.")
+# st.title("VariantLens")
+# st.caption("Research and education tool, not clinical advice.")
 
 st.session_state.setdefault("variant_text", "TP53 R175H")
 with st.form("lookup"):
@@ -81,14 +86,19 @@ msg = st.container()   # error messages appear here, right under the input
 
 # ---------- layout: containers are created now and filled later ----------
 left, right = st.columns([5, 4], gap="large")
-tab_pos, tab_prot, tab_ev, tab_help = st.tabs(
-    ["This position", "Whole protein", "Evidence", "How to read this"])
+# tab_pos, tab_prot, tab_ev, tab_help = st.tabs(
+#     ["This position", "Whole protein", "Evidence", "How to read this"])
+with st.container(border=True):
+    tab_pos, tab_prot, tab_ev, tab_help = st.tabs(
+        ["This position", "Whole protein", "Evidence", "How to read this"])
 
-viewer_slot = left.empty()
+# viewer_slot = left.empty()
+viewer_slot = left.container(border=True).empty()
 with viewer_slot.container():
     components.html(placeholder_html(), height=470)
 
-right_slot = right.empty()
+# right_slot = right.empty()
+right_slot = right.container(border=True).empty()
 with right_slot.container():
     st.info("Enter a variant above, or pick an example, to see the evidence and explanation here.")
 
@@ -136,6 +146,8 @@ if run:
              "Check the residue number.")
 
 
+
+    header_slot.markdown(header_html(ev, v), unsafe_allow_html=True)
     # left: 3d viewer using py3Dmol
     with viewer_slot.container():
         if ev["sources"].get("alphafold") == "ok":
