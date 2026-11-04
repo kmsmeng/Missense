@@ -1,6 +1,8 @@
 from dotenv import load_dotenv
 load_dotenv()
 
+import copy
+
 import pandas as pd
 import streamlit as st
 
@@ -35,10 +37,22 @@ def load_clinvar():
     return pd.read_parquet("data/clinvar_slim.parquet")
 
 
-# the leading underscore tells Streamlit not to hash the big dataframe
-@st.cache_data(show_spinner=False, ttl=600)
-def get_evidence(gene, ref, pos, alt, _df):
-    return finalize(build_evidence(gene, ref, pos, alt, _df))
+@st.cache_resource
+def _evidence_store():
+    return {}
+
+
+def get_evidence(gene, ref, pos, alt, df):
+    """Cache only complete lookups. st.cache_data would also cache a result
+    where a source timed out, and the timeout would stick until it expired."""
+    key = (gene, ref, pos, alt)
+    store = _evidence_store()
+    if key not in store:
+        ev = finalize(build_evidence(gene, ref, pos, alt, df))
+        if any(s in ("timeout", "error") for s in ev["sources"].values()):
+            return ev
+        store[key] = ev
+    return copy.deepcopy(store[key])
 
 # cache for heatmap matrix
 @st.cache_data(show_spinner=False)
