@@ -27,7 +27,7 @@ TEMPLATE = """
   <button id="replay" style="position:absolute;top:8px;right:8px;z-index:10;
           padding:4px 10px;cursor:pointer;">Replay</button>
 </div>
-<script src="https://3Dmol.org/build/3Dmol-min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/3dmol@2.4.2/build/3Dmol-min.js"></script>
 <script>
 const pdb = __PDB__;
 const pos = __POS__;
