@@ -1,6 +1,6 @@
 .mutenv
 .env
 data/
-PROJECT_PLAN.md
+# PROJECT_PLAN.md
 __pycache__/
 *.pyc
