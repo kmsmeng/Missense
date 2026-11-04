@@ -1,5 +1,6 @@
 import os
 import json
+import hashlib
 from google import genai
 from google.genai import types
 
@@ -26,7 +27,11 @@ SYSTEM += """
 - Do not explain what burial or confidence implies biologically unless the JSON says so."""
 
 SYSTEM += """
-- not_queried means we did not check that source. Never say it was 'not available'."""
+- not_queried means we did not check that source. Never say it was 'not available'.
+- timeout or error means the source could not be reached or read this time. Say it was unavailable, never that it has no record."""
+
+MODEL = "gemini-3.8-flash"
+CACHE_PATH = "data/cache/explanations.json"
 
 
 class ExplanationError(Exception):
@@ -46,11 +51,50 @@ def _get_client():
     return _client
 
 
+def _cache_key(ev):
+    # same evidence + same instructions + same model -> same explanation
+    blob = json.dumps({"ev": ev, "system": SYSTEM, "model": MODEL}, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def _read_cache():
+    try:
+        with open(CACHE_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def _write_cache(key, text):
+    cache = _read_cache()
+    cache[key] = text
+    os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
+    tmp = CACHE_PATH + ".part"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f, indent=1)
+    os.replace(tmp, CACHE_PATH)
+
+
 def explain(ev):
+    """Explanation for an evidence object. Cached on disk, so the same
+    evidence never costs a second API call and reads the same every time."""
+    key = _cache_key(ev)
+    cached = _read_cache().get(key)
+    if cached:
+        return cached
+    text = _generate(ev)
+    try:
+        _write_cache(key, text)
+    except OSError:
+        pass   # a failed cache write shouldn't hide a good explanation
+    return text
+
+
+def _generate(ev):
     client = _get_client()
     try:
         resp = client.models.generate_content(
-            model="gemini-3.8-flash",
+            model=MODEL,
             contents=json.dumps(ev),
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM,
