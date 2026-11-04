@@ -4,7 +4,6 @@ from Bio.PDB.SASA import ShrakeRupley
 import requests
 import re # python built in regular expression (regex) library
 import pandas as pd
-import io
 import os
 
 
@@ -33,8 +32,83 @@ MAX_ASA = dict(A=129, R=274, N=195, D=193, C=167, E=223, Q=225, G=104, H=224, I=
                L=201, K=236, M=224, F=240, P=159, S=155, T=172, W=285, Y=263, V=174)
 
 def clean_conditions(conds):
-    bad = lambda c: c.lower() == "not provided" or re.fullmatch(r"\d+ conditions", c)
+    bad = lambda c: (c.lower() in ("not provided", "not specified", "-")
+                     or re.fullmatch(r"\d+ conditions", c))
     return [c for c in conds if not bad(c)]
+
+
+class _SourceFailed(Exception):
+    """Carries the exact status a source should get (no_record, timeout, ...)."""
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
+
+
+def _download(url, path, must_contain):
+    """Download to a temp file, check it, then move it into place, so an error
+    page or a half-finished download is never cached as real data."""
+    r = requests.get(url, timeout=60)
+    r.raise_for_status()
+    if must_contain not in r.text:
+        raise ValueError(f"unexpected content from {url}")
+    tmp = path + ".part"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(r.text)
+    os.replace(tmp, path)
+
+
+# ClinVar uses these strings for "nothing here"
+_CV_EMPTY = {"-", "", "not provided", "no classification provided",
+             "no classification for the single variant",
+             "no classifications from unflagged records"}
+
+# stronger review status first (ClinVar's star levels)
+_CV_REVIEW_RANK = {
+    "practice guideline": 4,
+    "reviewed by expert panel": 3,
+    "criteria provided, multiple submitters, no conflicts": 2,
+    "criteria provided, conflicting classifications": 1,
+    "criteria provided, single submitter": 1,
+}
+
+
+def _cv_value(x):
+    if not isinstance(x, str) or x.strip().lower() in _CV_EMPTY:
+        return None
+    return x.strip()
+
+
+def clinvar_lookup(df, gene, ref, pos, alt):
+    """Best ClinVar record for a protein change, or None.
+
+    Several DNA changes can give the same protein change, so there may be more
+    than one record. We keep the one with the strongest review status and say
+    how many there were and whether their classifications differ."""
+    key = f"(p.{seq3(ref)}{pos}{seq3(alt)})"
+    # GeneSymbol can list several genes, e.g. "TP53;WRAP53"
+    gene_re = rf"(?:^|;){re.escape(gene)}(?:;|$)"
+    hit = df[df["Name"].str.contains(key, regex=False, na=False)
+             & df["GeneSymbol"].str.contains(gene_re, regex=True, na=False)]
+    if hit.empty:
+        return None
+
+    rank = hit["ReviewStatus"].str.lower().map(_CV_REVIEW_RANK).fillna(0)
+    cv = hit.loc[rank.sort_values(ascending=False, kind="stable").index[0]]
+
+    out = {"classification": _cv_value(cv["ClinicalSignificance"]),
+           "review_status": _cv_value(cv["ReviewStatus"]),
+           "conditions": clean_conditions(str(cv["PhenotypeList"]).split("|")),
+           "somatic_clinical_impact": _cv_value(cv["SomaticClinicalImpact"]),
+           "oncogenicity": _cv_value(cv["Oncogenicity"])}
+    if len(hit) > 1:
+        out["matching_records"] = len(hit)
+        classes = sorted({c for c in map(_cv_value, hit["ClinicalSignificance"]) if c})
+        if len(classes) > 1:
+            out["classifications_across_records"] = classes
+    # drop empty fields so the model never sees "-" or null as a finding
+    return {k: v for k, v in out.items() if v not in (None, [])}
+
+
 
 def build_evidence(gene, ref, pos, alt, clinvar_df):
     ev = {"input": dict(gene=gene, ref=ref, pos=pos, alt=alt), "sources": {}, "missing": []}
@@ -78,43 +152,62 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
     ev["protein"] = {"uniprot": acc, "length": len(seq), "name": name, "ref_check": "ok"}
 
 
+    # 2. AlphaFold DB prediction record. It links to both the structure and the
+    # AlphaMissense file, but those two are fetched and judged separately below.
+    os.makedirs("data/cache", exist_ok=True)
+    pdb_path = f"data/cache/AF-{acc}.pdb"
+    am_path = f"data/cache/AM-{acc}.csv"
+    pred, pred_status = None, "ok"
+    if not (os.path.exists(pdb_path) and os.path.exists(am_path)):
+        try:
+            r = requests.get(f"https://alphafold.ebi.ac.uk/api/prediction/{acc}", timeout=15)
+            if r.status_code == 404:
+                pred_status = "no_record"
+            else:
+                r.raise_for_status()
+                pred = r.json()[0] if r.json() else None
+                pred_status = "ok" if pred else "no_record"
+        except requests.RequestException:
+            pred_status = "timeout"
 
-    # 2. AlphaFold structure + AlphaMissense (same API response)
+    # 2a. AlphaFold structure
     try:
-        
-        pred = requests.get(f"https://alphafold.ebi.ac.uk/api/prediction/{acc}", timeout=15).json()[0]
-
-        os.makedirs("data/cache", exist_ok=True)
-        pdb_path = f"data/cache/AF-{acc}.pdb"
         if not os.path.exists(pdb_path):
-            with open(pdb_path, "w") as f:
-                f.write(requests.get(pred["pdbUrl"], timeout=60).text)
+            if pred is None:
+                raise _SourceFailed(pred_status)
+            _download(pred["pdbUrl"], pdb_path, must_contain="ATOM")
         model = PDBParser(QUIET=True).get_structure("af", pdb_path)[0]
-
+        if pos not in model["A"]:
+            # long proteins are split into fragments; this residue isn't in fragment 1
+            raise _SourceFailed("no_record")
+        res = model["A"][pos]
 
         # SASA = Solvent Accessible Surface Area. In protein biology, SASA measures how much of a protein's surface is accessible to the surrounding solvent, usually water.
         # Shrake–Rupley is a numerical algorithm for estimating SASA.
         ShrakeRupley().compute(model, level="R")
-        res = model["A"][pos]
+        plddts = [r["CA"].get_bfactor() for r in model["A"] if "CA" in r]
         ev["structure"] = {"plddt": round(res["CA"].get_bfactor(), 1),
-                           "mean_plddt": pred["globalMetricValue"],
+                           # computed from the file so it also works when only the cache is used
+                           "mean_plddt": round(sum(plddts) / len(plddts), 1),
                            "rel_sasa": round(res.sasa / MAX_ASA[ref], 2)}
         mark("alphafold", "ok")
-
+    except _SourceFailed as e:
+        mark("alphafold", e.status)
+    except requests.RequestException:
+        mark("alphafold", "timeout")
     except Exception:
-        mark("alphafold", "timeout"); pred = None
+        mark("alphafold", "error")
 
 
-    # 3. AlphaMissense
+    # 3. AlphaMissense (independent of whether the structure step worked)
     try:
-        # calls for alpha-missense annotations of the given pred protein structure
-        # am = pd.read_csv(io.StringIO(requests.get(pred["amAnnotationsUrl"], timeout=30).text))
-        am_path = f"data/cache/AM-{acc}.csv"
         if not os.path.exists(am_path):
-            r = requests.get(pred["amAnnotationsUrl"], timeout=30)
-            r.raise_for_status()
-            with open(am_path, "w") as f:
-                f.write(r.text)
+            if pred is None:
+                raise _SourceFailed(pred_status)
+            if not pred.get("amAnnotationsUrl"):
+                raise _SourceFailed("no_record")
+            _download(pred["amAnnotationsUrl"], am_path, must_contain="protein_variant")
+
         am = pd.read_csv(am_path)
 
 
@@ -138,28 +231,25 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
             ev["alphamissense"] = {"score": float(row.iloc[0]["am_pathogenicity"]),
                                    "class": LABEL[row.iloc[0]["am_class"]]}
             mark("alphamissense", "ok")
-    except Exception:
+    except _SourceFailed as e:
+        mark("alphamissense", e.status)
+    except requests.RequestException:
         mark("alphamissense", "timeout")
+    except Exception:
+        mark("alphamissense", "error")
 
 
 
-    # 4. ClinVar (local file, so only "ok" or "no_record")
-    key = f"(p.{seq3(ref)}{pos}{seq3(alt)})"
+    # 4. ClinVar (local file)
+    try:
+        ev["clinvar"] = clinvar_lookup(clinvar_df, gene, ref, pos, alt)
+        mark("clinvar", "ok" if ev["clinvar"] else "no_record")
+        if not ev["clinvar"]:
+            ev.pop("clinvar")
+    except Exception:
+        ev.pop("clinvar", None)
+        mark("clinvar", "error")
 
-    hit = clinvar_df[(clinvar_df["GeneSymbol"] == gene)
-                     & clinvar_df["Name"].str.contains(key, regex=False)]
-
-
-    if hit.empty:
-        mark("clinvar", "no_record")
-    else:
-        cv = hit.iloc[0]
-        ev["clinvar"] = {"classification": cv["ClinicalSignificance"],
-                         "review_status": cv["ReviewStatus"],
-                         "conditions": clean_conditions(cv["PhenotypeList"].split("|")),
-                         "somatic_clinical_impact": cv["SomaticClinicalImpact"],
-                         "oncogenicity": cv["Oncogenicity"]}
-        mark("clinvar", "ok")
 
     ev["sources"]["gnomad"] = "not_queried"; ev["missing"].append("gnomad")
     return add_labels(ev) if "structure" in ev else ev
@@ -170,7 +260,7 @@ def build_evidence(gene, ref, pos, alt, clinvar_df):
 
 def finalize(ev):
     cv = ev.get("clinvar")
-    if cv and not cv["classification"].lower().startswith(("pathogenic", "likely pathogenic")):
+    if cv and not (cv.get("classification") or "").lower().startswith(("pathogenic", "likely pathogenic")):
         cv.pop("conditions", None)          # evaluated-for, not caused-by
     st = ev.get("structure")
     if st and st["plddt_band"] in ("low", "very low"):
