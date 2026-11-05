@@ -121,7 +121,9 @@ def rank(target, mutation, selected=None, cutoff=4.0):
         raise ServiceError(f"Position {pos} of {target} is {seq[pos - 1]}, not {ref}. "
                            "Check the residue number.")
 
-    names = list(selected) if selected else list(get_drugs(target))
+    # None means "all of them"; an empty list means the user ticked nothing,
+    # which is an error rather than a reason to silently score everything.
+    names = list(get_drugs(target)) if selected is None else list(selected)
     unknown = [n for n in names if n not in get_drugs(target)]
     if unknown:
         raise ServiceError(f"Unknown drug(s): {', '.join(unknown)}.")
