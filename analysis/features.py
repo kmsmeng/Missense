@@ -78,9 +78,11 @@ def substitution_features(ref, alt):
     norm = _norms(ref, alt)
     disruption = _raw(ref, alt) / _MAX_RAW
 
+    # Phrased as verb clauses so they can be chained into a sentence:
+    # "The change to S makes it more water-liking and replaces cysteine, ..."
     notes = []
     if abs(d_vol) > 30:
-        notes.append(f"{'larger' if d_vol > 0 else 'smaller'} side chain "
+        notes.append(f"makes the side chain {'larger' if d_vol > 0 else 'smaller'} "
                      f"({abs(d_vol):.0f} cubic angstroms)")
     if d_chg > 0:
         notes.append("gains positive charge")
@@ -89,7 +91,8 @@ def substitution_features(ref, alt):
     elif d_chg < 0:
         notes.append("gains negative charge")
     if abs(d_hyd) > 3:
-        notes.append("more water-avoiding" if d_hyd > 0 else "more water-liking")
+        notes.append("makes it more water-avoiding" if d_hyd > 0
+                     else "makes it more water-liking")
     for aa, text in SPECIAL.items():
         if ref == aa:
             notes.append(f"replaces {text}")
