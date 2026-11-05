@@ -1,9 +1,18 @@
-pandas
-biopython
-requests
-pyarrow
-google-genai
-python-dotenv
-streamlit
-py3Dmol
-plotly
+# Pinned so the demo cannot change under us. Verified working together.
+#
+# streamlit is pinned deliberately: ui/viewer.py uses
+# streamlit.components.v1.html, which is deprecated in favour of st.iframe
+# (st.iframe takes a file path, not an HTML string, so moving to it means
+# writing each view to disk first). Pinning keeps the demo safe; migrate
+# before upgrading.
+
+streamlit==1.66.1
+plotly==7.1.0
+pandas==3.1.0
+biopython==1.88
+requests==2.34.2
+
+# VariantLens (app.py) only, not used by the triage tool:
+pyarrow==26.0.0        # reads data/clinvar_slim.parquet
+google-genai==2.33.0   # core/explain.py
+python-dotenv==1.2.4   # loads the Gemini API key

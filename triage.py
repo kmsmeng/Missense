@@ -9,10 +9,11 @@ analysis/service.py; nothing is computed here.
 """
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from analysis import service
 from analysis.service import ServiceError
-from ui import theme
+from ui import theme, viewer
 
 st.set_page_config(page_title="Resistance Triage", layout="wide")
 theme.inject()
@@ -33,10 +34,14 @@ def run_scan(target, drug):
     return service.scan(target, drug, limit=25)
 
 
+@st.cache_data(show_spinner=False)
+def get_view(target, drug, pos):
+    return service.structure_view(target, drug, pos)
+
+
 # ---------- state ----------
 st.session_state.setdefault("result", None)
 st.session_state.setdefault("error", None)
-st.session_state.setdefault("focus", None)      # which drug the viewer shows
 
 left, middle, right = st.columns([1.15, 2.1, 1.5], gap="medium")
 
@@ -68,7 +73,6 @@ with left:
                 st.session_state["error"] = None
                 try:
                     st.session_state["result"] = run_rank(target, mutation, tuple(chosen))
-                    st.session_state["focus"] = None
                 except ServiceError as e:
                     st.session_state["result"] = None
                     st.session_state["error"] = str(e)
@@ -90,16 +94,32 @@ result = st.session_state["result"]
 error = st.session_state["error"]
 is_scan = bool(result and "drug" in result)
 
-# ---------- 2. structure view (placeholder until the next step) ----------
+# ---------- 2. structure view ----------
 with middle:
     with st.container(border=True):
         theme.step(2, "Structure view")
-        st.markdown(
-            f'<div style="height:360px;border-radius:10px;background:{theme.INK};'
-            f'color:#8a9a96;display:flex;align-items:center;justify-content:center;'
-            f'font-size:0.9rem">3D viewer comes next</div>',
-            unsafe_allow_html=True)
-        st.caption("Protein and drug in one view, with the mutated residue marked.")
+
+        if not result:
+            components.html(viewer.placeholder_html(), height=372)
+        else:
+            if is_scan:
+                shown = result["drug"]
+                focus_pos = result["ranked"][0]["pos"] if result["ranked"] else None
+                st.caption(f"Showing {shown.title()} ({result['pdb']}), "
+                           f"marked at the top-ranked position.")
+            else:
+                names = [r["drug"] for r in result["ranked"]]
+                shown = st.radio("Drug shown", names, horizontal=True,
+                                 format_func=str.title, label_visibility="collapsed",
+                                 )
+                focus_pos = result["mutation"]["position"]
+
+            try:
+                view = get_view(target, shown, focus_pos)
+                components.html(viewer.structure_html(view), height=372)
+                st.markdown(viewer.legend_html(), unsafe_allow_html=True)
+            except ServiceError as e:
+                components.html(viewer.placeholder_html(text=str(e)), height=372)
 
 # ---------- 3. results ----------
 with right:

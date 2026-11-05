@@ -13,7 +13,8 @@ import re
 
 from core.parse import THREE_TO_ONE
 from analysis.targets import TARGETS, get_targets, get_drugs
-from analysis.structure import load_complex, fetch_sequence, residue_at, one_letter
+from analysis.structure import (load_complex, fetch_sequence, fetch_structure,
+                                residue_at, one_letter)
 from analysis.contacts import contact_map
 from analysis.scoring import rank_drugs, scan_drug, LABELS
 from analysis.tolerance import lookup as am_lookup, position_summary, matrix
@@ -194,6 +195,44 @@ def scan(target, drug, cutoff=4.0, limit=50):
                 "destroy the protein are not filtered out yet, so some high "
                 "scorers are not plausible resistance routes.",
     }
+
+
+def structure_view(target, drug, pos=None, cutoff=4.0):
+    """Everything the 3D viewer needs for one drug's structure.
+
+    Residue numbers here are FILE numbers, because that is what a structure
+    viewer selects on. The mutation also carries its exact CA coordinate, so
+    the marker lands in the right place even if a viewer's parser numbers
+    residues differently from Biopython.
+    """
+    _check_target(target)
+    if drug not in get_drugs(target):
+        raise ServiceError(f"'{drug}' is not a candidate for {target}.")
+
+    cx, _ = _complex(target, drug)
+    d = get_drugs(target)[drug]
+    with open(fetch_structure(d["pdb"]), encoding="utf-8") as f:
+        data = f.read()
+
+    out = {"pdb": d["pdb"], "format": "cif", "data": data,
+           "chain": cx["chain"].id, "ligand": d["ligand"],
+           "offset": cx["offset"],
+           "contacts": sorted(p - cx["offset"] for p in contact_map(cx, cutoff)),
+           "covalent_resi": (d["covalent_residue"] - cx["offset"]
+                             if d["covalent_residue"] else None),
+           "mutation": None}
+
+    if pos is not None:
+        res = residue_at(cx, pos)
+        if res is not None:
+            atom = res["CA"] if "CA" in res else next(iter(res))
+            out["mutation"] = {
+                "uniprot_pos": pos,
+                "file_resi": res.id[1],
+                "ref": one_letter(res),
+                "coord": [round(float(c), 3) for c in atom.coord],
+            }
+    return out
 
 
 def heatmap(target, start=None, end=None, aa_order="GAVLISTCMDNEQRKHFYWP"):
