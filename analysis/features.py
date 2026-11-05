@@ -9,6 +9,7 @@ The weighting at the bottom is our own hand-set choice, deliberately simple so
 it can be explained and changed. It is not a published method.
 """
 
+#
 # Side-chain volume in cubic angstroms (Zamyatnin 1972, as commonly tabulated).
 # Bigger difference = the new side chain needs more or less room in the pocket.
 VOLUME = dict(A=88.6, R=173.4, N=114.1, D=111.1, C=108.5, Q=143.8, E=138.4,
