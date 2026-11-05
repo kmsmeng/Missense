@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 
 from analysis import service
 from analysis.service import ServiceError
-from ui import theme, viewer
+from ui import theme, viewer, heatmap
 
 st.set_page_config(page_title="Resistance Triage", layout="wide")
 theme.inject()
@@ -39,7 +39,13 @@ def get_view(target, drug, pos):
     return service.structure_view(target, drug, pos)
 
 
+@st.cache_data(show_spinner=False)
+def get_heatmap(target, start, end):
+    return service.heatmap(target, start, end)
+
+
 # ---------- state ----------
+st.session_state.setdefault("span", 6)
 st.session_state.setdefault("result", None)
 st.session_state.setdefault("error", None)
 
@@ -65,7 +71,7 @@ with left:
                                      help="A single substitution, e.g. T790M, p.T790M or Thr790Met")
             st.caption("Pick one drug to check it, or two or more to rank them.")
             chosen = [d for d in all_drugs if st.checkbox(d.title(), value=True, key=f"d_{d}")]
-            go = st.button("Rank candidates", type="primary", use_container_width=True)
+            go = st.button("Rank candidates", type="primary", width='stretch')
             st.caption("Prioritises candidates for lab testing. "
                        "It does not replace wet lab validation.")
 
@@ -79,7 +85,7 @@ with left:
 
         else:
             drug = st.radio("Drug", all_drugs, format_func=str.title)
-            go = st.button("Scan pocket", type="primary", use_container_width=True)
+            go = st.button("Scan pocket", type="primary", width='stretch')
             st.caption("Tries every substitution at the pocket residues and ranks "
                        "the likeliest resistance routes.")
             if go:
@@ -156,14 +162,40 @@ with right:
             for w in result["warnings"]:
                 st.warning(w)
 
-# ---------- 4. heatmap (placeholder until the step after next) ----------
+# ---------- 4. why: the tolerance heatmap ----------
 with st.container(border=True):
-    theme.step(4, "Why: mutation tolerance heatmap")
-    st.markdown(
-        f'<div style="height:180px;border-radius:10px;border:1px dashed {theme.LINE};'
-        f'color:{theme.MUTED};display:flex;align-items:center;justify-content:center;'
-        f'font-size:0.9rem">Heatmap comes after the viewer</div>',
-        unsafe_allow_html=True)
+    if not result:
+        theme.step(4, "Why: mutation tolerance heatmap")
+        st.markdown(
+            f'<div style="height:150px;border-radius:10px;border:1px dashed {theme.LINE};'
+            f'color:{theme.MUTED};display:flex;align-items:center;justify-content:center;'
+            f'font-size:0.88rem">Rank or scan to see the surrounding residues</div>',
+            unsafe_allow_html=True)
+    else:
+        if is_scan:
+            centre = result["ranked"][0]["pos"] if result["ranked"] else None
+            mark = ((centre, result["ranked"][0]["alt"]) if result["ranked"] else None)
+        else:
+            centre = result["mutation"]["position"]
+            mark = (centre, result["mutation"]["to"])
+
+        span = st.session_state["span"]
+        start, end = max(1, centre - span), centre + span
+        theme.step(4, f"Why: mutation tolerance heatmap (residues {start}-{end})")
+
+        h = get_heatmap(target, start, end)
+        contacts = h["contacts"].get(shown, [])
+        fig = heatmap.tolerance_heatmap(h["matrix"], h["ref_seq"],
+                                        contacts=contacts, mutation=mark)
+        st.plotly_chart(fig, width='stretch',
+                        config={"displayModeBar": False})
+        st.markdown(f'<div class="tr-foot">{heatmap.caption(contacts, mark, shown)}</div>',
+                    unsafe_allow_html=True)
+
+        c1, c2 = st.columns([3, 1])
+        c1.slider("Residues either side", 3, 20, key="span")
+        with c2.popover("View as table"):
+            st.dataframe(h["matrix"].round(3), width='stretch')
 
 # ---------- evidence, for checking any sentence above ----------
 if result:
