@@ -19,7 +19,7 @@ STRUCT_DIR = "data/structures"
 CACHE_DIR = "data/cache"
 
 
-def _download(url, path, must_contain):
+def download(url, path, must_contain):
     """Same safe pattern as core/evidence.py: check, write to .part, then rename."""
     r = requests.get(url, timeout=60)
     r.raise_for_status()
@@ -36,7 +36,7 @@ def fetch_structure(pdb_id):
     """Path to the mmCIF file for a PDB entry, downloading it once."""
     path = f"{STRUCT_DIR}/{pdb_id}.cif"
     if not os.path.exists(path):
-        _download(f"https://files.rcsb.org/download/{pdb_id}.cif", path, must_contain="_atom_site")
+        download(f"https://files.rcsb.org/download/{pdb_id}.cif", path, must_contain="_atom_site")
     return path
 
 
@@ -44,7 +44,7 @@ def fetch_sequence(uniprot):
     """Canonical UniProt sequence as a plain string, cached."""
     path = f"{CACHE_DIR}/{uniprot}.fasta"
     if not os.path.exists(path):
-        _download(f"https://rest.uniprot.org/uniprotkb/{uniprot}.fasta", path, must_contain=">")
+        download(f"https://rest.uniprot.org/uniprotkb/{uniprot}.fasta", path, must_contain=">")
     with open(path, encoding="utf-8") as f:
         return "".join(line.strip() for line in f if not line.startswith(">"))
 
