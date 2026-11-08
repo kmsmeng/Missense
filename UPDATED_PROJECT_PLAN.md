@@ -463,7 +463,7 @@ Most bio-track teams ignore both. This is the cheapest scoring opportunity avail
 
 Two days left, so these are now urgent rather than open.
 
-- [ ] **Name the project.** Today. It is the largest blank on the screen and it is in the first line of the pitch.
+- [ ] **Name the project.** Today. It is the largest blank on the screen and it is in the first line of the pitch. APOLLO - god of prophecy, foresight, intellectual persuit
 - [ ] **Who is on the team?** Team is 10 points and the first finale tie-breaker. Even one teammate added today is worth more than any code written today.
 - [ ] **Show it to two or three people in Dr. Rijal's department tomorrow**, write down what they say, change one thing. Worth several points for one conversation.
 - [ ] Lock the EGFR structures and confirm their numbering — this is Block A and it gates everything

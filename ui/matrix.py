@@ -23,13 +23,29 @@ def _abbr(name):
     return name[:3].title()
 
 
-def funnel_html(result):
-    """The arithmetic strip under the title bar: the pitch, in three numbers."""
+def header_html(result=None, target=None):
+    """The one dark bar: name, context, the funnel, and the shared-route alert.
+
+    The funnel lives here rather than in a strip of its own. Two stacked
+    full-width bars cost a whole row of a single-screen layout, and the three
+    numbers are the headline, so they belong beside the name.
+    """
+    bits = [f'<span class="name">{html.escape(theme.NAME)}</span>']
+
+    if result is None:
+        bits.append(f'<span class="note">{html.escape(theme.TAGLINE)}</span>')
+        return f'<div class="tr-bar">{"".join(bits)}</div>'
+
+    drugs = result["drugs"]
+    pdbs = ", ".join(sorted({result["pdb"][d] for d in drugs}))
+    bits.append(
+        f'<span class="ctx">{html.escape(result["target"])} &middot; {pdbs} '
+        f'&middot; {len(drugs)} candidate{"s" if len(drugs) != 1 else ""} scanned</span>')
+
     f = result["funnel"]
     steps = [(f"{f['possible']:,}", "possible"),
              (f"{f['in_pocket']:,}", f"in the pocket ({f['pocket_residues']} residues)"),
              (f"{f['flagged']:,}", "flagged for testing")]
-
     cells = []
     for i, (n, label) in enumerate(steps):
         last = i == len(steps) - 1
@@ -41,16 +57,18 @@ def funnel_html(result):
 
     shared = result.get("program_risk") or []
     if shared:
-        names = ", ".join(shared[:3]) + ("..." if len(shared) > 3 else "")
+        names = ", ".join(shared[:2]) + (f" +{len(shared) - 2}" if len(shared) > 2 else "")
         alert = (f'<span class="fn-alert"><span class="tag">PROGRAM RISK</span>'
                  f'{html.escape(names)} break'
                  f'{"s" if len(shared) == 1 else ""} all '
-                 f'{len(result["drugs"])} candidates &mdash; shared escape route</span>')
+                 f'{len(drugs)} candidates</span>')
     else:
         alert = ('<span class="fn-alert ok"><span class="tag">NO SHARED ROUTE</span>'
-                 'no single substitution breaks every candidate</span>')
+                 'nothing breaks every candidate</span>')
 
-    return f'<div class="fn">{chain}{alert}</div>'
+    bits.append(f'<span class="fn">{chain}</span>')
+    bits.append(alert)
+    return f'<div class="tr-bar">{"".join(bits)}</div>'
 
 
 def matrix_html(result, limit=None):

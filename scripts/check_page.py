@@ -82,7 +82,7 @@ if report(at, "after single-drug scan"):
 # needs a browser). What it CAN prove is that the hooks the CSS depends on
 # are present. If any goes missing, the layout silently falls back to
 # scrolling the whole page instead of raising an error.
-#   - the six panels, found by their st.container keys (CSS: .st-key-panel-*)
+#   - the five panels, found by their st.container keys (CSS: .st-key-panel-*)
 #   - the style block itself, injected with st.html
 #   - no angle bracket inside the CSS: Streamlit's sanitiser drops the whole
 #     style block if its text looks like it contains a tag, without a word
@@ -101,7 +101,7 @@ if report(at, "after Scan"):
                 walk(c)
 
     walk(at._tree)
-    for panel in ("funnel", "setup", "scatter", "structure", "matrix", "strip"):
+    for panel in ("setup", "scatter", "structure", "matrix", "strip"):
         print(f"   panel-{panel} container present: "
               f"{any(i.endswith('-panel-' + panel) for i in ids)}")
 

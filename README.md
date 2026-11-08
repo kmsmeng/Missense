@@ -1,16 +1,16 @@
-# Resistance Triage
+# APOLLO
 
-Given a drug target, a mutation in it, and a set of drug candidates, the tool
-predicts which drugs are likely to lose effectiveness against the mutant and
-ranks them by how well they hold up. A second mode, scan, tries every
-substitution at one drug's pocket residues and ranks the likeliest resistance
-routes.
+Finds the mutation that breaks your drug, before the lab does.
+
+Given a drug target and a set of candidate compounds, APOLLO scans every
+substitution in the binding pocket and returns the ones most likely to cause
+resistance, then shows which candidates each one breaks and which survive.
 
 > **Prioritisation, not prediction of exact effects.** It helps choose which
 > candidates to send to the lab first. It does not replace wet lab validation.
 
 Built for the USM Hackathon, Bio track. The full plan and reasoning are in
-`PROJECT_PLAN.md`; the target screen design is `UI_v3.png`.
+`UPDATED_PROJECT_PLAN.md`; the target screen design is `Updated_UI.png`.
 
 ## How it works
 

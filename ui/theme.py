@@ -19,6 +19,16 @@ PROTEIN = "#2f8f84"      # teal
 DRUG = "#e07a3c"         # orange
 MUTATION = "#d4483b"     # red
 
+# On the dark bar the page colours are too dark to read, so the bar has its
+# own set. Contrast against INK: label 7.7:1, danger 6.8:1, alert text 9.4:1
+# on its own chip. MUTATION itself manages only 3.8:1 here, which is why the
+# flagged number uses the lighter BAR_DANGER instead.
+BAR_LABEL = "#a8b3b0"
+BAR_DANGER = "#f08a76"
+ALERT_BG = "#42221c"
+ALERT_LINE = "#7a3b2c"   # the chip barely separates from INK, so it needs an edge
+ALERT_FG = "#ffc4b5"
+
 # label colours: holds up / uncertain / likely weakened
 BADGE = {
     "holds_up":   ("#d8ece5", "#1d6b5c"),
@@ -57,17 +67,29 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer {{
     display: none;
 }}
 
-/* dark title bar. Fixed height, because the one-screen sizing below
-   subtracts it from the viewport. */
+/* The dark bar: name, context, the funnel arithmetic and the programme-risk
+   alert, all on one line. Fixed height, because the one-screen sizing below
+   subtracts it from the viewport.
+
+   It carries the funnel because two stacked full-width bars wasted a whole
+   row of a single-screen layout, and the three numbers ARE the headline. */
 .tr-bar {{
     background: {INK}; color: #ffffff; border-radius: 10px;
-    height: 3.1rem; padding: 0 1.25rem; box-sizing: border-box;
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 1rem; overflow: hidden;
+    height: 3.4rem; padding: 0 1.1rem; box-sizing: border-box;
+    display: flex; align-items: center; gap: 1.15rem;
+    flex-wrap: nowrap; overflow: hidden;
 }}
-.tr-bar .name {{ font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em; white-space: nowrap; }}
-.tr-bar .note {{ font-size: 0.82rem; opacity: 0.75; white-space: nowrap;
-                 overflow: hidden; text-overflow: ellipsis; }}
+.tr-bar .name {{
+    font-weight: 700; font-size: 1.15rem; letter-spacing: 0.1em;
+    white-space: nowrap; flex: 0 0 auto;
+}}
+.tr-bar .ctx {{
+    font-size: 0.8rem; color: {BAR_LABEL}; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; min-width: 0;
+    padding-left: 0.9rem; border-left: 1px solid #2f3a38;
+}}
+.tr-bar .note {{ font-size: 0.82rem; color: {BAR_LABEL}; white-space: nowrap;
+                 overflow: hidden; text-overflow: ellipsis; min-width: 0; }}
 
 /* panels: a bordered st.container is a stVerticalBlock carrying its key as
    the class st-key-KEY (Streamlit 1.66 has no separate border wrapper).
@@ -96,23 +118,30 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer {{
 }}
 .tr-foot {{ font-size: 0.78rem; color: {MUTED}; margin-top: 0.3rem; }}
 
-/* --- funnel strip: the arithmetic that is also the pitch --- */
+/* --- the funnel, inside the dark bar --- */
 .fn {{
-    display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap;
-    padding: 0.1rem 0.15rem;
+    display: flex; align-items: center; gap: 0.75rem;
+    flex-wrap: nowrap; min-width: 0;
 }}
-.fn-step {{ display: inline-flex; align-items: baseline; gap: 0.35rem; }}
-.fn-n {{ font-size: 1.22rem; font-weight: 700; color: {TEXT}; letter-spacing: -0.01em; }}
-.fn-n.danger {{ color: {MUTATION}; }}
-.fn-l {{ font-size: 0.78rem; color: {MUTED}; }}
-.fn-arrow {{ color: #b9b5ad; margin: 0 0.1rem; }}
+.fn-step {{ display: inline-flex; align-items: baseline; gap: 0.3rem; white-space: nowrap; }}
+.fn-n {{ font-size: 1.1rem; font-weight: 700; color: #ffffff; letter-spacing: -0.01em; }}
+.fn-n.danger {{ color: {BAR_DANGER}; }}
+.fn-l {{ font-size: 0.75rem; color: {BAR_LABEL}; }}
+.fn-arrow {{ color: #5d6a67; }}
 .fn-alert {{
-    margin-left: auto; display: inline-flex; align-items: center; gap: 0.5rem;
-    border: 1px solid #f0c3b6; background: #fdf1ec; color: #8f3722;
-    border-radius: 8px; padding: 0.3rem 0.65rem; font-size: 0.78rem;
+    margin-left: auto; display: inline-flex; align-items: center; gap: 0.45rem;
+    border: 1px solid {ALERT_LINE}; background: {ALERT_BG}; color: {ALERT_FG};
+    border-radius: 8px; padding: 0.26rem 0.6rem; font-size: 0.76rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    min-width: 0; flex: 0 1 auto;
 }}
-.fn-alert.ok {{ border-color: {LINE}; background: #f4f6f4; color: #4b5563; }}
-.fn-alert .tag {{ font-weight: 700; font-size: 0.68rem; letter-spacing: 0.07em; }}
+.fn-alert.ok {{ border-color: #2f3a38; background: #1d2a27; color: {BAR_LABEL}; }}
+.fn-alert .tag {{ font-weight: 700; font-size: 0.66rem; letter-spacing: 0.07em; }}
+
+/* the bar is one line, so the least important parts go first when it is
+   narrow: the context, then the funnel's word labels */
+@media (max-width: 1340px) {{ .tr-bar .ctx {{ display: none; }} }}
+@media (max-width: 1150px) {{ .fn-l {{ display: none; }} }}
 
 /* --- the mutation x drug matrix --- */
 .mx {{ display: flex; flex-direction: column; height: 100%; min-height: 0; }}
@@ -168,11 +197,8 @@ def inject(one_screen=True):
     st.html(CSS + (FIT_CSS if one_screen else ""))
 
 
-def title_bar(name="RESISTANCE TRIAGE", note="Prioritises drug candidates for lab testing"):
-    st.markdown(
-        f'<div class="tr-bar"><span class="name">{html.escape(name)}</span>'
-        f'<span class="note">{html.escape(note)}</span></div>',
-        unsafe_allow_html=True)
+NAME = "APOLLO"
+TAGLINE = "Finds the mutation that breaks your drug, before the lab does"
 
 
 def step(number, title):
@@ -212,8 +238,7 @@ def drug_card(entry):
 # The page is one viewport tall and each panel scrolls inside its own card,
 # as in the Updated_UI mockup:
 #
-#     +------------------- title bar -------------------+
-#     +------------------ funnel strip -----------------+
+#     +--- bar: name, funnel numbers, risk alert -------+
 #     | setup   |                     |                 |
 #     |---------|      structure      |     matrix      |   main row
 #     | scatter |       (hero)        |   + verdict     |
@@ -227,8 +252,8 @@ def drug_card(entry):
 # is what an earlier attempt depended on and what breaks on upgrades.
 #
 # The heights are arithmetic on the viewport: 100dvh minus the page padding,
-# the title bar, the funnel strip and the gaps between them. That is why
-# .tr-bar and the funnel strip have fixed heights.
+# the bar, and the gaps between the three rows. That is why .tr-bar has a
+# fixed height.
 #
 # Below MIN_AVAIL (a very short window) the cards stop shrinking and the page
 # scrolls instead, so nothing gets crushed. On narrow screens Streamlit stacks
@@ -246,12 +271,12 @@ FIT_CSS = """
 <style>
 :root {
     --tr-pad-y: 0.7rem;    /* page padding above the bar and below the cards */
-    --tr-bar: 3.1rem;      /* must match .tr-bar height */
-    --tr-funnel: 3.1rem;   /* the funnel strip card */
+    --tr-bar: 3.4rem;      /* must match .tr-bar height */
     --tr-gap: 0.7rem;      /* gap between stacked rows */
+    /* three rows (bar, main, strip) means two gaps between them */
     --tr-avail: max(MIN_AVAIL,
                     calc(100dvh - 2 * var(--tr-pad-y) - var(--tr-bar)
-                         - var(--tr-funnel) - 3 * var(--tr-gap)));
+                         - 2 * var(--tr-gap)));
     --tr-main: calc(var(--tr-avail) * MAIN_SHARE);
     --tr-strip: calc(var(--tr-avail) - var(--tr-main));
     --tr-setup: calc((var(--tr-main) - var(--tr-gap)) * SETUP_SHARE);
@@ -268,7 +293,6 @@ FIT_CSS = """
 
 @media (min-width: 1000px) {
     /* every card: a fixed height, and its own scrollbar when content is taller */
-    .st-key-panel-funnel    { height: var(--tr-funnel); justify-content: center; }
     .st-key-panel-setup     { height: var(--tr-setup); }
     .st-key-panel-scatter   { height: var(--tr-scatter); }
     .st-key-panel-structure,

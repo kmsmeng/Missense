@@ -1,4 +1,4 @@
-"""Drug resistance triage: Streamlit page.
+"""APOLLO: drug resistance triage. Streamlit page.
 
 Run from the project root:  streamlit run triage.py
 
@@ -9,10 +9,10 @@ which candidates each one breaks.
 This file is presentation only. Every number on screen comes from
 analysis/service.py; nothing is computed here.
 
-Layout, as in Updated_UI.png: a funnel strip under the title, then setup and
-the two-axis scatter down the left, the 3D structure as the hero in the
-centre, the mutation x drug matrix on the right, and the pocket-wide risk
-heatmap across the bottom. The page is one screen tall and each panel scrolls
+Layout, as in Updated_UI.png: one dark bar carrying the name, the funnel
+numbers and the shared-route alert; then setup and the two-axis scatter down
+the left, the 3D structure as the hero in the centre, the mutation x drug
+matrix on the right, and the pocket-wide risk heatmap across the bottom. The page is one screen tall and each panel scrolls
 inside its own card (see theme.FIT_CSS). Each panel is a keyed container,
 which is how the CSS finds and sizes it.
 """
@@ -24,7 +24,7 @@ from analysis import service
 from analysis.service import ServiceError
 from ui import theme, viewer, heatmap, matrix, scatter
 
-st.set_page_config(page_title="Resistance Triage", layout="wide")
+st.set_page_config(page_title="APOLLO", layout="wide")
 theme.inject()
 
 VIEWER_PX = 320     # starting height; the CSS stretches it to fill its card
@@ -53,12 +53,11 @@ def get_view(target, drug, pos):
 st.session_state.setdefault("result", None)
 st.session_state.setdefault("error", None)
 
-theme.title_bar()
+# The bar carries the funnel numbers too, so it is drawn after the scan has
+# run. A placeholder holds its position at the top of the page.
+header_slot = st.empty()
 
 # ---------- panels, declared before they are filled ----------
-with st.container(border=True, key="panel-funnel"):
-    funnel_slot = st.empty()
-
 left, centre, right = st.columns([1, 2.05, 1.5], gap="small")
 with left:
     with st.container(key="col-left"):
@@ -106,15 +105,8 @@ with evidence_slot:
             st.json(result)
 
 
-# ---------- funnel strip ----------
-with funnel_slot:
-    if result:
-        st.markdown(matrix.funnel_html(result), unsafe_allow_html=True)
-    else:
-        st.markdown(
-            f'<div class="fn"><span class="fn-l">Pick your candidates and '
-            f'press <b>Scan pocket</b> to see how a whole protein narrows to '
-            f'a shortlist.</span></div>', unsafe_allow_html=True)
+# ---------- the bar, now that the funnel numbers exist ----------
+header_slot.markdown(matrix.header_html(result), unsafe_allow_html=True)
 
 
 # ---------- 2. structure, the hero ----------
