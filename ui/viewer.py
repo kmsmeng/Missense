@@ -9,6 +9,7 @@ an explicit XYZ coordinate rather than by residue number, so it is correct even
 if 3Dmol's mmCIF parser numbers residues differently from Biopython.
 """
 
+import html
 import json
 
 from ui import theme
@@ -16,8 +17,12 @@ from ui import theme
 # Pinned: an unpinned CDN build can change under the demo without warning.
 CDN = "https://cdn.jsdelivr.net/npm/3dmol@2.4.2/build/3Dmol-min.js"
 
+# The box fills the whole iframe (100%, not a pixel height), so the page CSS
+# can resize the iframe to fit its card and the viewer follows. The iframe's
+# own height (set by the caller) is only the starting size.
 TEMPLATE = """
-<div style="position:relative;width:100%;height:__HEIGHT__px;border-radius:10px;
+<style>html, body { margin: 0; height: 100%; overflow: hidden; }</style>
+<div style="position:relative;width:100%;height:100%;border-radius:10px;
             overflow:hidden;background:__INK__;">
   <div id="vp" style="width:100%;height:100%;position:relative;"></div>
   <button id="reset" style="position:absolute;top:10px;right:10px;z-index:10;
@@ -80,22 +85,23 @@ TEMPLATE = """
 """
 
 
-def structure_html(view, height=360):
+def structure_html(view):
     """HTML for one structure view, from service.structure_view()."""
     colors = {"ink": theme.INK, "protein": theme.PROTEIN,
               "drug": theme.DRUG, "mutation": theme.MUTATION}
     return (TEMPLATE
             .replace("__VIEW__", json.dumps(view))
             .replace("__COLORS__", json.dumps(colors))
-            .replace("__HEIGHT__", str(int(height)))
             .replace("__INK__", theme.INK)
             .replace("__CDN__", CDN))
 
 
-def placeholder_html(height=360, text="Pick a mutation and rank candidates to see the structure"):
-    return (f'<div style="height:{height}px;border-radius:10px;background:{theme.INK};'
+def placeholder_html(text="Pick a mutation and rank candidates to see the structure"):
+    return (f'<style>html, body {{ margin: 0; height: 100%; }}</style>'
+            f'<div style="height:100%;border-radius:10px;background:{theme.INK};'
             f'color:#8a9a96;display:flex;align-items:center;justify-content:center;'
-            f'font-family:sans-serif;font-size:0.88rem">{text}</div>')
+            f'font-family:sans-serif;font-size:0.88rem;text-align:center;padding:0 1rem;'
+            f'box-sizing:border-box">{html.escape(text)}</div>')
 
 
 def legend_html():

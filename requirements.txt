@@ -12,7 +12,3 @@ pandas==3.1.0
 biopython==1.88
 requests==2.34.2
 
-# VariantLens (app.py) only, not used by the triage tool:
-pyarrow==26.0.0        # reads data/clinvar_slim.parquet
-google-genai==2.33.0   # core/explain.py
-python-dotenv==1.2.4   # loads the Gemini API key

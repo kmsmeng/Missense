@@ -20,7 +20,8 @@ CACHE_DIR = "data/cache"
 
 
 def download(url, path, must_contain):
-    """Same safe pattern as core/evidence.py: check, write to .part, then rename."""
+    """Check the content, write to .part, then rename, so a failed download
+    never leaves a half-written file that looks valid."""
     r = requests.get(url, timeout=60)
     r.raise_for_status()
     if must_contain not in r.text:

@@ -5,7 +5,11 @@ Run from the project root:  streamlit run triage.py
 This file is presentation only. Every number on screen comes from
 analysis/service.py; nothing is computed here.
 
-(The old VariantLens page is still app.py and is untouched.)
+Layout, as in UI_v3.png: input down the left at full height; on the right,
+structure and ranking side by side with the heatmap underneath. The page is
+one screen tall and each panel scrolls inside its own card (theme.inject).
+Each panel is an st.container with a "panel-..." key, which is how the CSS
+finds and sizes it.
 """
 
 import streamlit as st
@@ -18,6 +22,8 @@ from ui import theme, viewer, heatmap
 st.set_page_config(page_title="Resistance Triage", layout="wide")
 theme.inject()
 theme.title_bar()
+
+VIEWER_PX = 372     # the viewer's starting height; the CSS stretches it to fill its card
 
 
 # ---------- cached service calls ----------
@@ -43,42 +49,19 @@ def get_view(target, drug, pos):
 def get_heatmap(target, start, end):
     return service.heatmap(target, start, end)
 
-# removes the default entire top toolbar and menu, and the extra top spacing
-st.markdown("""
-    <style>
-        header[data-testid="stHeader"] {
-            display: none;
-        }
-
-        [data-testid="stToolbar"] {
-            display: none;
-        }
-
-        #MainMenu {
-            visibility: hidden;
-        }
-
-        footer {
-            visibility: hidden;
-        }
-
-        .block-container {
-            padding-top: 0rem;
-        }
-    </style>
-""", unsafe_allow_html=True)
-
 
 # ---------- state ----------
 st.session_state.setdefault("span", 6)
 st.session_state.setdefault("result", None)
 st.session_state.setdefault("error", None)
 
-left, middle, right = st.columns([1.15, 2.1, 1.5], gap="medium")
+left, right = st.columns([1, 3.3], gap="medium")
+with right:
+    top_mid, top_right = st.columns([1.6, 1], gap="medium")
 
 # ---------- 1. input ----------
 with left:
-    with st.container(border=True):
+    with st.container(border=True, key="panel-input"):
         theme.step(1, "Input")
 
         mode = st.segmented_control("Mode", ["Single mutation", "Scan"],
@@ -126,12 +109,12 @@ error = st.session_state["error"]
 is_scan = bool(result and "drug" in result)
 
 # ---------- 2. structure view ----------
-with middle:
-    with st.container(border=True):
+with top_mid:
+    with st.container(border=True, key="panel-structure"):
         theme.step(2, "Structure view")
 
         if not result:
-            components.html(viewer.placeholder_html(), height=372)
+            components.html(viewer.placeholder_html(), height=VIEWER_PX)
         else:
             if is_scan:
                 shown = result["drug"]
@@ -141,20 +124,19 @@ with middle:
             else:
                 names = [r["drug"] for r in result["ranked"]]
                 shown = st.radio("Drug shown", names, horizontal=True,
-                                 format_func=str.title, label_visibility="collapsed",
-                                 )
+                                 format_func=str.title, label_visibility="collapsed")
                 focus_pos = result["mutation"]["position"]
 
             try:
                 view = get_view(target, shown, focus_pos)
-                components.html(viewer.structure_html(view), height=372)
+                components.html(viewer.structure_html(view), height=VIEWER_PX)
                 st.markdown(viewer.legend_html(), unsafe_allow_html=True)
             except ServiceError as e:
-                components.html(viewer.placeholder_html(text=str(e)), height=372)
+                components.html(viewer.placeholder_html(text=str(e)), height=VIEWER_PX)
 
 # ---------- 3. results ----------
-with right:
-    with st.container(border=True):
+with top_right:
+    with st.container(border=True, key="panel-ranked"):
         theme.step(3, "Scan results" if is_scan else "Ranked candidates")
 
         if error:
@@ -187,42 +169,44 @@ with right:
             for w in result["warnings"]:
                 st.warning(w)
 
+        # the raw result, so any sentence above can be checked; it scrolls
+        # inside this card rather than lengthening the page
+        if result:
+            with st.expander("Evidence behind this result"):
+                st.json(result)
+
 # ---------- 4. why: the tolerance heatmap ----------
-with st.container(border=True):
-    if not result:
-        theme.step(4, "Why: mutation tolerance heatmap")
-        st.markdown(
-            f'<div style="height:150px;border-radius:10px;border:1px dashed {theme.LINE};'
-            f'color:{theme.MUTED};display:flex;align-items:center;justify-content:center;'
-            f'font-size:0.88rem">Rank or scan to see the surrounding residues</div>',
-            unsafe_allow_html=True)
-    else:
-        if is_scan:
-            centre = result["ranked"][0]["pos"] if result["ranked"] else None
-            mark = ((centre, result["ranked"][0]["alt"]) if result["ranked"] else None)
+with right:
+    with st.container(border=True, key="panel-heatmap"):
+        if not result:
+            theme.step(4, "Why: mutation tolerance heatmap")
+            st.markdown(
+                f'<div style="height:150px;border-radius:10px;border:1px dashed {theme.LINE};'
+                f'color:{theme.MUTED};display:flex;align-items:center;justify-content:center;'
+                f'font-size:0.88rem">Rank or scan to see the surrounding residues</div>',
+                unsafe_allow_html=True)
         else:
-            centre = result["mutation"]["position"]
-            mark = (centre, result["mutation"]["to"])
+            if is_scan:
+                centre = result["ranked"][0]["pos"] if result["ranked"] else None
+                mark = ((centre, result["ranked"][0]["alt"]) if result["ranked"] else None)
+            else:
+                centre = result["mutation"]["position"]
+                mark = (centre, result["mutation"]["to"])
 
-        span = st.session_state["span"]
-        start, end = max(1, centre - span), centre + span
-        theme.step(4, f"Why: mutation tolerance heatmap (residues {start}-{end})")
+            span = st.session_state["span"]
+            start, end = max(1, centre - span), centre + span
+            theme.step(4, f"Why: mutation tolerance heatmap (residues {start}-{end})")
 
-        h = get_heatmap(target, start, end)
-        contacts = h["contacts"].get(shown, [])
-        fig = heatmap.tolerance_heatmap(h["matrix"], h["ref_seq"],
-                                        contacts=contacts, mutation=mark)
-        st.plotly_chart(fig, width='stretch',
-                        config={"displayModeBar": False})
-        st.markdown(f'<div class="tr-foot">{heatmap.caption(contacts, mark, shown)}</div>',
-                    unsafe_allow_html=True)
+            h = get_heatmap(target, start, end)
+            contacts = h["contacts"].get(shown, [])
+            fig = heatmap.tolerance_heatmap(h["matrix"], h["ref_seq"],
+                                            contacts=contacts, mutation=mark)
+            st.plotly_chart(fig, width='stretch',
+                            config={"displayModeBar": False})
+            st.markdown(f'<div class="tr-foot">{heatmap.caption(contacts, mark, shown)}</div>',
+                        unsafe_allow_html=True)
 
-        c1, c2 = st.columns([3, 1])
-        c1.slider("Residues either side", 3, 20, key="span")
-        with c2.popover("View as table"):
-            st.dataframe(h["matrix"].round(3), width='stretch')
-
-# ---------- evidence, for checking any sentence above ----------
-if result:
-    with st.expander("Evidence behind this result"):
-        st.json(result)
+            c1, c2 = st.columns([3, 1])
+            c1.slider("Residues either side", 3, 20, key="span")
+            with c2.popover("View as table"):
+                st.dataframe(h["matrix"].round(3), width='stretch')

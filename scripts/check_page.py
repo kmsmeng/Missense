@@ -2,7 +2,7 @@
 # Uses Streamlit's own headless test runner, so no browser is needed.
 # Run from the project root:  python scripts/check_page.py
 
-import os, sys
+import os, re, sys
 sys.path.insert(0, os.getcwd())
 
 from streamlit.testing.v1 import AppTest
@@ -70,5 +70,38 @@ if report(at, "switch to Scan"):
         body = " ".join(m.value for m in at.markdown)
         print(f"   top suspects are at C797: {'C797' in body}")
         print(f"   honest note shown: {'not filtered out yet' in body}")
+
+# The one-screen layout is CSS, so this cannot prove it looks right (that
+# needs a browser). What it CAN prove is that the hooks the CSS depends on are
+# on the page. If any goes missing, the layout silently falls back to
+# scrolling the whole page instead of raising an error.
+#   - the four panels, found by their st.container keys (CSS: .st-key-panel-*)
+#   - the style block itself, injected with st.html
+#   - no angle bracket inside the CSS: Streamlit's sanitiser drops the whole
+#     style block if its text looks like it contains a tag, without a word
+print("\n6. one-screen layout hooks")
+at = fresh()
+at.button[0].click().run()
+if report(at, "after Rank"):
+    ids = []
+
+    def walk(node):
+        p = getattr(node, "proto", None)
+        if p is not None and getattr(p, "id", ""):
+            ids.append(p.id)
+        if isinstance(getattr(node, "children", None), dict):
+            for c in node.children.values():
+                walk(c)
+    walk(at._tree)
+    for panel in ("input", "structure", "ranked", "heatmap"):
+        print(f"   panel-{panel} container present: "
+              f"{any(i.endswith('-panel-' + panel) for i in ids)}")
+
+    css = [h.proto.body for h in at.html if "tr-avail" in h.proto.body]
+    print(f"   one-screen CSS injected: {bool(css)}")
+    if css:
+        inner = re.sub(r"</?style>", "", css[0])
+        print(f"   no angle bracket inside the CSS: {not re.search(r'<[/\w!]', inner)}")
+    print(f"   evidence expander present: {len(at.expander) == 1}")
 
 print("\ndone")

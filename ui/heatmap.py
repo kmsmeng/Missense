@@ -36,7 +36,6 @@ GRID_GAP = 2       # surface showing between cells
 # The ramp's lightest step is a warm near-white, so an empty cell drawn on a
 # pale surface would read as "benign". Empty cells get a neutral grey instead.
 EMPTY_CELL = "#e4e1db"
-CELL_PX = 34       # nominal width per position, so the window sets the height
 
 
 def _colorscale():

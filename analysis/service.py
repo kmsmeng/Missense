@@ -11,7 +11,6 @@ a test or a script.
 
 import re
 
-from core.parse import THREE_TO_ONE
 from analysis.targets import TARGETS, get_targets, get_drugs
 from analysis.structure import (load_complex, fetch_sequence, fetch_structure,
                                 residue_at, one_letter)
@@ -46,6 +45,13 @@ def _check_target(target):
 
 
 # ---------- input ----------
+
+THREE_TO_ONE = {
+    "Ala": "A", "Arg": "R", "Asn": "N", "Asp": "D", "Cys": "C", "Gln": "Q",
+    "Glu": "E", "Gly": "G", "His": "H", "Ile": "I", "Leu": "L", "Lys": "K",
+    "Met": "M", "Phe": "F", "Pro": "P", "Ser": "S", "Thr": "T", "Trp": "W",
+    "Tyr": "Y", "Val": "V",
+}
 
 _THREE = re.compile(r"^(?:p\.)?([A-Za-z]{3})(\d+)([A-Za-z]{3})$")
 _ONE = re.compile(r"^(?:p\.)?([A-Za-z])(\d+)([A-Za-z])$")

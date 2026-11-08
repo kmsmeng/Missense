@@ -27,36 +27,33 @@ BADGE = {
     "unknown":    ("#ececec", "#5f5f5f"),
 }
 
-# heatmap classes, matching the mockup's three-colour legend
-CLASS_COLOR = {
-    "likely benign":     "#9ed6cb",
-    "ambiguous":         "#f2d9a0",
-    "likely pathogenic": "#e8927c",
-}
-CLASS_LABEL = {
-    "likely benign":     "Tolerated",
-    "ambiguous":         "Uncertain",
-    "likely pathogenic": "Damaging",
-}
-
 CSS = f"""
 <style>
 .stApp {{ background: {PAPER}; }}
-.block-container {{ padding-top: 1rem; padding-bottom: 2rem; max-width: 1500px; }}
-footer, [data-testid="stToolbar"] {{ visibility: hidden; }}
+[data-testid="stMainBlockContainer"] {{ max-width: 1500px; }}
 
-/* dark title bar */
+/* Streamlit's own header, toolbar, menu and footer are not part of the design */
+header[data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer {{
+    display: none;
+}}
+
+/* dark title bar. Fixed height, because the one-screen sizing below
+   subtracts it from the viewport. */
 .tr-bar {{
     background: {INK}; color: #ffffff; border-radius: 10px;
-    padding: 0.85rem 1.25rem; margin-bottom: 1rem;
+    height: 3.1rem; padding: 0 1.25rem; box-sizing: border-box;
     display: flex; align-items: center; justify-content: space-between;
-    gap: 1rem; flex-wrap: wrap;
+    gap: 1rem; overflow: hidden;
 }}
-.tr-bar .name {{ font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em; }}
-.tr-bar .note {{ font-size: 0.82rem; opacity: 0.75; }}
+.tr-bar .name {{ font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em; white-space: nowrap; }}
+.tr-bar .note {{ font-size: 0.82rem; opacity: 0.75; white-space: nowrap;
+                 overflow: hidden; text-overflow: ellipsis; }}
 
-/* panels */
-div[data-testid="stVerticalBlockBorderWrapper"] {{
+/* panels: a bordered st.container is a stVerticalBlock carrying its key as
+   the class st-key-KEY (Streamlit 1.66 has no separate border wrapper).
+   Never write an angle bracket anywhere in this CSS, comments included:
+   Streamlit's sanitiser then drops the whole style block without a word. */
+[data-testid="stVerticalBlock"][class*="st-key-panel-"] {{
     background: {CARD}; border: 1px solid {LINE}; border-radius: 12px;
 }}
 .tr-step {{
@@ -86,8 +83,12 @@ div[data-testid="stVerticalBlockBorderWrapper"] {{
 """
 
 
-def inject():
-    st.markdown(CSS, unsafe_allow_html=True)
+def inject(one_screen=True):
+    """Add the page CSS. one_screen=False lets the page scroll normally.
+
+    st.html with nothing but <style> is sent to Streamlit's event container,
+    so it takes no space in the layout (st.markdown would leave a gap)."""
+    st.html(CSS + (FIT_CSS if one_screen else ""))
 
 
 def title_bar(name="RESISTANCE TRIAGE", note="Prioritises drug candidates for lab testing"):
@@ -126,3 +127,84 @@ def drug_card(entry):
         f'<div class="why">{html.escape(entry["explanation"])}</div>'
         f'<div class="meta">{meta}</div></div>'
     )
+
+
+# ---------------------------------------------------------------------------
+# One-screen layout
+# ---------------------------------------------------------------------------
+# The page is one viewport tall and each panel scrolls inside its own card,
+# as in the UI_v3 mockup:
+#
+#     +---------------- title bar ----------------+
+#     | input |  structure          |  ranked     |   top row: TOP_SHARE
+#     |       |---------------------+-------------|
+#     |       |  heatmap                          |   bottom row: the rest
+#     +-------+-----------------------------------+
+#
+# Each panel is an st.container(key="panel-...") and Streamlit puts that key on
+# the panel itself as the class st-key-panel-..., so the CSS can size the four
+# cards directly. No chain of flex wrappers through Streamlit's own nesting,
+# which is what the earlier attempt depended on and what breaks on upgrades.
+#
+# The heights are arithmetic on the viewport: 100dvh minus the page padding,
+# the title bar and the gap under it. That is why .tr-bar has a fixed height.
+# Below MIN_AVAIL (a very short window) the cards stop shrinking and the page
+# scrolls instead, so nothing gets crushed. On narrow screens Streamlit stacks
+# the columns, so the sizing is switched off there and the page scrolls.
+
+SCROLL_THUMB = "#cfcac2"   # a slightly darker LINE, so the bar is visible but quiet
+TOP_SHARE = 0.58           # share of the right-hand height for structure + ranked
+MIN_AVAIL = "560px"
+
+FIT_CSS = """
+<style>
+:root {
+    --tr-pad-y: 0.75rem;   /* page padding above the bar and below the cards */
+    --tr-bar: 3.1rem;      /* must match .tr-bar height */
+    --tr-gap: 1rem;        /* Streamlit's default gap between stacked elements */
+    --tr-avail: max(MIN_AVAIL,
+                    calc(100dvh - 2 * var(--tr-pad-y) - var(--tr-bar) - var(--tr-gap)));
+    --tr-top: calc((var(--tr-avail) - var(--tr-gap)) * TOP_SHARE);
+    --tr-bottom: calc(var(--tr-avail) - var(--tr-gap) - var(--tr-top));
+}
+
+[data-testid="stMainBlockContainer"] {
+    padding-top: var(--tr-pad-y); padding-bottom: var(--tr-pad-y);
+}
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] { gap: var(--tr-gap); }
+/* Streamlit gives markdown a negative bottom margin, which swallows the gap
+   under the bar; this puts it back so the arithmetic above holds */
+.tr-bar { margin-bottom: var(--tr-gap); }
+
+@media (min-width: 900px) {
+    /* every card: a fixed height, and its own scrollbar when content is taller */
+    .st-key-panel-input     { height: var(--tr-avail); }
+    .st-key-panel-structure,
+    .st-key-panel-ranked    { height: var(--tr-top); }
+    .st-key-panel-heatmap   { height: var(--tr-bottom); }
+    [class*="st-key-panel-"] {
+        flex: none; min-height: 0;
+        overflow-y: auto; overflow-x: hidden;
+        flex-wrap: nowrap;
+    }
+
+    /* the 3D viewer grows to fill its card instead of a fixed pixel height */
+    .st-key-panel-structure > [data-testid="stElementContainer"]:has(iframe) {
+        flex: 1 1 0; min-height: 120px;
+    }
+    /* the viewer soaks up the spare height, so this card never needs to
+       scroll; without this, sub-pixel rounding shows a 1px scrollbar */
+    .st-key-panel-structure { overflow-y: hidden; }
+    /* block, not the default inline: an inline iframe sits on a text line
+       and adds a few pixels under itself, enough to force a scrollbar */
+    .st-key-panel-structure iframe { height: 100% !important; display: block; }
+}
+
+/* quiet scrollbars, so an inner one does not look like a mistake */
+[class*="st-key-panel-"] { scrollbar-width: thin; scrollbar-color: SCROLL_THUMB transparent; }
+[class*="st-key-panel-"]::-webkit-scrollbar { width: 7px; }
+[class*="st-key-panel-"]::-webkit-scrollbar-track { background: transparent; }
+[class*="st-key-panel-"]::-webkit-scrollbar-thumb { background: SCROLL_THUMB; border-radius: 4px; }
+</style>
+""".replace("SCROLL_THUMB", SCROLL_THUMB).replace("TOP_SHARE", str(TOP_SHARE))    .replace("MIN_AVAIL", MIN_AVAIL)
+
