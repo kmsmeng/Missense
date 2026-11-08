@@ -1,4 +1,4 @@
-# Step 7a check: the page runs, the button works, and errors surface cleanly.
+# Step 7a check: the page runs, the scan works, and errors surface cleanly.
 # Uses Streamlit's own headless test runner, so no browser is needed.
 # Run from the project root:  python scripts/check_page.py
 
@@ -7,7 +7,7 @@ sys.path.insert(0, os.getcwd())
 
 from streamlit.testing.v1 import AppTest
 
-TIMEOUT = 180   # the first run downloads and parses three structures
+TIMEOUT = 240   # the first run downloads and parses three structures
 
 
 def fresh():
@@ -28,61 +28,68 @@ def report(at, label):
 
 print("1. page loads")
 at = fresh()
-ok = report(at, "initial render")
-print(f"   widgets: {len(at.selectbox)} selectbox, {len(at.checkbox)} checkbox, "
-      f"{len(at.button)} button, {len(at.text_input)} text input")
+report(at, "initial render")
+print(f"   widgets: {len(at.selectbox)} selectbox, {len(at.button)} button, "
+      f"{len(at.pills)} pills")
 print(f"   info shown: {[i.value[:40] for i in at.info]}")
 
-print("\n2. rank T790M with all three drugs")
+print("\n2. scan the pocket against all three candidates")
 at.button[0].click().run()
-if report(at, "after Rank"):
+if report(at, "after Scan"):
     body = " ".join(m.value for m in at.markdown)
-    for expect in ["osimertinib", "Holds up", "Likely weakened", "erlotinib"]:
-        print(f"   contains '{expect}': {expect.lower() in body.lower()}")
+    for expect in ["T790M", "C797S", "PROGRAM RISK", "VERDICT", "flagged for testing"]:
+        print(f"   contains '{expect}': {expect in body}")
+    print(f"   matrix rendered: {'mx-t' in body}")
+    print(f"   limitation stated: {'mutant protein still works' in body}")
 
-print("\n3. a bad mutation shows an error, not a crash")
+print("\n3. the matrix says opposite things about the same mutation")
+# The claim the whole tool rests on: resistance belongs to a mutation PAIRED
+# WITH A DRUG. If these ever agree across drugs, the premise has broken.
+r = at.session_state["result"]
+EXPECT = {"T790M": {"gefitinib": "broken", "osimertinib": "holds"},
+          "C797S": {"osimertinib": "broken"}}
+for name, expect in EXPECT.items():
+    m = next((x for x in r["mutations"] if x["name"] == name), None)
+    if m is None:
+        print(f"   {name}: MISSING from the result")
+        continue
+    for drug, want in expect.items():
+        got = m["by_drug"][drug]["label"]
+        print(f"   {name} vs {drug:<12} {got:<9} "
+              f"{'ok' if got == want else 'MISS, wanted ' + want}")
+
+print("\n4. unticking every candidate is an error, not a crash")
 at = fresh()
-at.text_input[0].set_value("K790M").run()
+at.pills[0].set_value([]).run()
 at.button[0].click().run()
 if not at.exception:
     print(f"   error shown: {[e.value for e in at.error]}")
 else:
     print("   EXCEPTION:", [e.value for e in at.exception])
 
-print("\n4. unticking drugs")
+print("\n5. scanning one candidate alone works")
+# With a single drug there is no cross-drug reading, so program risk must be
+# empty rather than 'every candidate breaks' on a sample of one.
 at = fresh()
-for cb in at.checkbox:
-    cb.uncheck()
-at.run()
+at.pills[0].set_value(["osimertinib"]).run()
 at.button[0].click().run()
-if not at.exception:
-    print(f"   error shown: {[e.value for e in at.error]}")
-else:
-    print("   EXCEPTION:", [e.value for e in at.exception])
-
-print("\n5. scan mode (osimertinib, whose covalent residue is C797)")
-at = fresh()
-at.segmented_control[0].set_value("Scan").run()
-if report(at, "switch to Scan"):
-    at.radio[0].set_value("osimertinib").run()
-    at.button[0].click().run()
-    if report(at, "after Scan"):
-        body = " ".join(m.value for m in at.markdown)
-        print(f"   top suspects are at C797: {'C797' in body}")
-        print(f"   honest note shown: {'not filtered out yet' in body}")
+if report(at, "after single-drug scan"):
+    r1 = at.session_state["result"]
+    print(f"   drugs scanned: {r1['drugs']}")
+    print(f"   program risk empty with one drug: {r1['program_risk'] == []}")
 
 # The one-screen layout is CSS, so this cannot prove it looks right (that
-# needs a browser). What it CAN prove is that the hooks the CSS depends on are
-# on the page. If any goes missing, the layout silently falls back to
+# needs a browser). What it CAN prove is that the hooks the CSS depends on
+# are present. If any goes missing, the layout silently falls back to
 # scrolling the whole page instead of raising an error.
-#   - the four panels, found by their st.container keys (CSS: .st-key-panel-*)
+#   - the six panels, found by their st.container keys (CSS: .st-key-panel-*)
 #   - the style block itself, injected with st.html
 #   - no angle bracket inside the CSS: Streamlit's sanitiser drops the whole
 #     style block if its text looks like it contains a tag, without a word
 print("\n6. one-screen layout hooks")
 at = fresh()
 at.button[0].click().run()
-if report(at, "after Rank"):
+if report(at, "after Scan"):
     ids = []
 
     def walk(node):
@@ -92,8 +99,9 @@ if report(at, "after Rank"):
         if isinstance(getattr(node, "children", None), dict):
             for c in node.children.values():
                 walk(c)
+
     walk(at._tree)
-    for panel in ("input", "structure", "ranked", "heatmap"):
+    for panel in ("funnel", "setup", "scatter", "structure", "matrix", "strip"):
         print(f"   panel-{panel} container present: "
               f"{any(i.endswith('-panel-' + panel) for i in ids)}")
 

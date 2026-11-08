@@ -1,18 +1,18 @@
-"""The "why" panel: every substitution in a window, coloured by predicted damage.
+"""Pocket-wide risk for one drug: every substitution at every pocket residue.
 
-Form: a cell grid (position across, new amino acid down). The job is magnitude,
-so the colour is a SEQUENTIAL one-hue ramp, light to dark, warm red to match the
-mutation colour used elsewhere on the page.
+Form: a cell grid (pocket position across, new amino acid down). The job is
+magnitude, so the colour is a SEQUENTIAL one-hue ramp, light to dark.
 
-Why not the mockup's three flat colours (Tolerated / Uncertain / Damaging):
-in the window around T790, 217 of 247 cells fall in one class, so a three-colour
-grid is 88% a single block. The continuous ramp shows the variation that is
-actually there (scores run 0.067 to 1.000) while the colourbar still marks the
-class boundaries, so the three-way reading is kept.
+What changed, and why it matters: this used to be coloured by AlphaMissense
+tolerance, which inverted the reading. A pale cell meant "the protein tolerates
+this", which is exactly the condition for a resistance mutation, so the green
+cells were the threats and the reader had to invert the colour in their head.
+It is now coloured by the combined risk score for the selected drug, so dark
+always means danger and there is nothing to translate.
 
-Identity is never colour alone: the chosen variant carries a thick outline, its
-column a light one, the original residue is drawn as a hatched blank, and every
-cell has a hover tooltip. A table of the same numbers sits under the chart.
+Identity is never colour alone: the chosen cell carries a thick outline, the
+original residue is drawn as a labelled blank in a distinct neutral, every
+cell has a hover tooltip, and a table of the same numbers sits beside it.
 """
 
 import plotly.graph_objects as go
@@ -23,117 +23,121 @@ from ui import theme
 # substitutions sit together and bands are readable.
 AA_ORDER = "GAVLISTCMDNEQRKHFYWP"
 
-# Sequential ramp, light -> dark = benign -> damaging. Checked for monotonic
-# OKLab lightness (0.955 down to 0.442, even steps) and text contrast at both
-# ends (18.3:1 black on the lightest, 8.2:1 white on the darkest).
-DAMAGE_RAMP = ["#fdece6", "#f9d2c4", "#f2ad97", "#e8836a",
-               "#d9604a", "#bc4231", "#8f2c20"]
+# Sequential ramp, light -> dark = safe -> dangerous. Checked for monotonic
+# OKLab lightness (0.955 down to 0.442, steps 0.062-0.105) and for text
+# contrast at both ends (18.3:1 black on the lightest, 8.2:1 white on the
+# darkest). One hue: never a rainbow for magnitude.
+RISK_RAMP = ["#fdece6", "#f9d2c4", "#f2ad97", "#e8836a",
+             "#d9604a", "#bc4231", "#8f2c20"]
 
-# Published AlphaMissense class boundaries, marked on the colourbar.
-BENIGN_BELOW, PATHOGENIC_ABOVE = 0.34, 0.564
+# The label thresholds, marked on the colourbar so the grid and the matrix
+# tell the same story. Kept in step with analysis/scoring.py.
+HOLDS_BELOW, BROKEN_ABOVE = 0.15, 0.30
 
-GRID_GAP = 2       # surface showing between cells
-# The ramp's lightest step is a warm near-white, so an empty cell drawn on a
-# pale surface would read as "benign". Empty cells get a neutral grey instead.
-EMPTY_CELL = "#e4e1db"
+GRID_GAP = 2          # surface showing between cells
+
+# The reference residue has no substitution to itself. Its cell must not read
+# as "low risk", so it gets a clearly darker neutral than the ramp's lightest
+# step (1.5:1 against it) plus the residue letter on top (8.6:1 text contrast).
+EMPTY_CELL = "#c9c5bd"
 
 
 def _colorscale():
-    n = len(DAMAGE_RAMP) - 1
-    return [[i / n, c] for i, c in enumerate(DAMAGE_RAMP)]
+    n = len(RISK_RAMP) - 1
+    return [[i / n, c] for i, c in enumerate(RISK_RAMP)]
 
 
-def tolerance_heatmap(matrix, ref_seq, contacts=(), mutation=None, height=330):
-    """One heatmap for a residue window.
+def risk_heatmap(grid, selected=None, height=210):
+    """One heatmap of combined risk for the selected drug.
 
-    matrix     DataFrame: rows = new amino acid, columns = position
-    ref_seq    Series: position -> original residue
-    contacts   positions this drug touches, marked with a dot under the axis
-    mutation   (position, new_aa) to outline, or None
+    grid      the dict from service.risk_grid()
+    selected  (position, new_aa) to outline, or None
     """
-    m = matrix.reindex(list(AA_ORDER))
-    positions = list(m.columns)
-    rows = list(m.index)
+    m = grid["matrix"].reindex(list(AA_ORDER))
+    ref_seq, reach = grid["ref_seq"], grid["reach"]
+    positions, rows = list(m.columns), list(m.index)
 
-    # tooltip text per cell: the change, the score, and the class in words
+    # Pocket residues are not contiguous (718, 719, 726, 743, ...). Plotted
+    # at their real numbers they would be spread by the gaps between them,
+    # with a tick for every residue in between. They are columns in a grid,
+    # not points on a number line, so the x values are column INDICES and
+    # the residue numbers become tick labels. (A category axis would also
+    # space them evenly, but then annotations and shapes have to mix string
+    # and numeric coordinates, and Plotly quietly invents extra categories.)
+    cols = list(range(len(positions)))
+    labels = [str(p) for p in positions]
+
     def cell_text(alt, pos):
         ref = ref_seq.get(pos)
         v = m.loc[alt, pos]
-        if ref is None or v != v:          # v != v is a NaN test
-            return f"{ref}{pos}: original residue"
-        band = ("likely benign" if v < BENIGN_BELOW
-                else "likely pathogenic" if v > PATHOGENIC_ABOVE else "ambiguous")
-        touches = " · touches the drug" if pos in contacts else ""
-        return f"{ref}{pos}{alt}<br>{v:.3f} — {band}{touches}"
+        if ref is None or v != v:                 # v != v is a NaN test
+            return f"{ref}{pos}: the original residue"
+        band = ("holds" if v < HOLDS_BELOW
+                else "binding broken" if v > BROKEN_ABOVE else "weakened")
+        n = reach.get((pos, alt))
+        nt = f"<br>{n} DNA base change{'s' if n and n > 1 else ''}" if n else ""
+        return f"{ref}{pos}{alt}<br>risk {v:.2f} — {band}{nt}"
 
     hover = [[cell_text(alt, pos) for pos in positions] for alt in rows]
 
     fig = go.Figure(go.Heatmap(
-        z=m.values, x=positions, y=rows, customdata=hover,
+        z=m.values, x=cols, y=rows, customdata=hover,
         colorscale=_colorscale(), zmin=0, zmax=1,
         xgap=GRID_GAP, ygap=GRID_GAP,
-        hovertemplate="%{customdata}<extra></extra>",
-        hoverongaps=False,
+        hovertemplate="%{customdata}<extra></extra>", hoverongaps=False,
         colorbar=dict(
-            title=dict(text="Predicted<br>damage", side="right", font=dict(size=11)),
-            thickness=11, len=0.88, outlinewidth=0,
-            tickvals=[0, BENIGN_BELOW, PATHOGENIC_ABOVE, 1],
-            ticktext=["0", f"{BENIGN_BELOW}<br>benign",
-                      f"{PATHOGENIC_ABOVE}<br>pathogenic", "1"],
-            tickfont=dict(size=9, color=theme.MUTED)),
-    ))
+            title=dict(text="Risk", side="right", font=dict(size=10)),
+            thickness=10, len=0.9, outlinewidth=0,
+            tickvals=[0, HOLDS_BELOW, BROKEN_ABOVE, 1],
+            ticktext=["0", f"{HOLDS_BELOW}<br>holds",
+                      f"{BROKEN_ABOVE}<br>broken", "1"],
+            tickfont=dict(size=8, color=theme.MUTED))))
 
-    # the original residue at each position: a blank cell, labelled
-    for pos in positions:
+    # the original residue at each position: a labelled blank
+    for x, pos in enumerate(positions):
         ref = ref_seq.get(pos)
         if ref in rows:
-            fig.add_annotation(x=pos, y=ref, text=ref, showarrow=False,
-                               font=dict(size=9, color=theme.MUTED))
+            fig.add_annotation(x=x, y=ref, text=ref, showarrow=False,
+                               font=dict(size=8, color="#4b4741"))
 
-    # the chosen variant: thick outline on the cell, light one down the column
-    if mutation:
-        pos, alt = mutation
+    if selected:
+        pos, alt = selected
         if pos in positions:
-            fig.add_shape(type="rect", x0=pos - 0.5, x1=pos + 0.5,
+            x = positions.index(pos)
+            fig.add_shape(type="rect", x0=x - 0.5, x1=x + 0.5,
                           y0=-0.5, y1=len(rows) - 0.5,
                           line=dict(color=theme.TEXT, width=1), layer="above")
             if alt in rows:
                 i = rows.index(alt)
-                fig.add_shape(type="rect", x0=pos - 0.5, x1=pos + 0.5,
+                fig.add_shape(type="rect", x0=x - 0.5, x1=x + 0.5,
                               y0=i - 0.5, y1=i + 0.5,
                               line=dict(color=theme.TEXT, width=2.5), layer="above")
 
-    # a dot under every position this drug touches
-    for pos in contacts:
-        if pos in positions:
-            fig.add_annotation(x=pos, y=-0.155, xref="x", yref="paper",
-                               text="●", showarrow=False,
-                               font=dict(size=9, color=theme.DRUG))
-
-    fig.update_xaxes(title=None, side="bottom", dtick=1, tickfont=dict(size=10),
-                     showgrid=False, zeroline=False, ticks="")
-    fig.update_yaxes(title=dict(text="New amino acid",
-                            font=dict(size=10, color=theme.MUTED)),
-                 autorange="reversed", tickfont=dict(size=10),
+    fig.update_xaxes(title=None, side="bottom",
+                     tickmode="array", tickvals=cols, ticktext=labels,
+                     range=[-0.5, len(cols) - 0.5],
+                     tickfont=dict(size=9), showgrid=False, zeroline=False,
+                     ticks="", tickangle=0)
+    fig.update_yaxes(title=None, autorange="reversed", tickfont=dict(size=9),
                      showgrid=False, zeroline=False, ticks="")
     fig.update_layout(
-        height=height,
-        margin=dict(t=10, b=48, l=30, r=10),
+        height=height, margin=dict(t=6, b=26, l=22, r=8),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=EMPTY_CELL,
         font=dict(color=theme.TEXT),
         hoverlabel=dict(bgcolor=theme.INK, font=dict(color="#ffffff", size=11),
-                        bordercolor=theme.INK),
-    )
+                        bordercolor=theme.INK))
     return fig
 
 
-def caption(contacts, mutation=None, drug=None):
-    """The sentence under the chart, naming what the marks mean."""
-    bits = [f'<span style="color:{theme.DRUG}">●</span> marks residues that touch '
-            f'{drug.title() if drug else "the drug"}.']
-    if mutation:
-        pos, alt = mutation
-        bits.append(f"The outlined cell is {pos}{alt}.")
-    bits.append("Darker cells are predicted to damage the protein's own function more; "
-                "that is not the same as weakening the drug.")
+def caption(drug, selected=None, limitation=None):
+    """The sentence under the grid, naming what the colour means."""
+    bits = [f"Every substitution at the pocket residues, scored against "
+            f"<b>{drug.title()}</b>. Darker is more dangerous."]
+    if selected:
+        bits.append(f"The outlined cell is {selected[0]}{selected[1]}.")
+    if limitation:
+        # the caption has room for the short form; the full sentence is in
+        # the evidence panel, and this must never be dropped entirely
+        bits.append("<i>Does not check whether the mutant protein still "
+                    "works.</i>")
     return " ".join(bits)

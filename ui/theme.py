@@ -1,7 +1,7 @@
-"""Colours and CSS for the triage page, matching the UI_v3 mockup.
+"""Colours and CSS for the triage page, matching the Updated_UI mockup.
 
-One place for every colour, so the page, the 3D viewer and the heatmap stay
-in step. Changing a value here changes it everywhere.
+One place for every colour, so the page, the 3D viewer, the matrix and the
+charts stay in step. Changing a value here changes it everywhere.
 """
 
 import html
@@ -26,6 +26,26 @@ BADGE = {
     "weakened":   ("#f7ddd0", "#9c4a23"),
     "unknown":    ("#ececec", "#5f5f5f"),
 }
+
+# --- the matrix cells ---
+# Status colours, so they are reserved and never reused as a series colour.
+# Each ships with a glyph (see CELL_KEY), because a cell must never depend on
+# colour alone. Text contrast checked against each background.
+CELL_COLOR = {
+    "broken":   ("#c43d2a", "#ffffff"),   # 5.7:1 white on red
+    "weakened": ("#f6d9c8", "#8a3c18"),   # 6.3:1
+    "holds":    ("#f2f0ec", "#9a978f"),
+    "unknown":  ("#e8e8e8", "#777777"),
+}
+CELL_TEXT = {"broken": "binding broken", "weakened": "weakened",
+             "holds": "holds", "unknown": "not scored"}
+CELL_KEY = [{"glyph": "✕", "text": "binding broken"},
+            {"glyph": "∼", "text": "weakened"},
+            {"glyph": "·", "text": "holds"}]
+
+# Reachability chip: single-base changes are the ones that actually happen,
+# so they are warm; anything needing more recedes to neutral.
+REACH_COLOR = {1: ("#fbe4dc", "#a3402a"), 2: ("#eeece7", "#6b7280")}
 
 CSS = f"""
 <style>
@@ -75,6 +95,63 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer {{
     font-size: 0.75rem; font-weight: 600; white-space: nowrap;
 }}
 .tr-foot {{ font-size: 0.78rem; color: {MUTED}; margin-top: 0.3rem; }}
+
+/* --- funnel strip: the arithmetic that is also the pitch --- */
+.fn {{
+    display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap;
+    padding: 0.1rem 0.15rem;
+}}
+.fn-step {{ display: inline-flex; align-items: baseline; gap: 0.35rem; }}
+.fn-n {{ font-size: 1.22rem; font-weight: 700; color: {TEXT}; letter-spacing: -0.01em; }}
+.fn-n.danger {{ color: {MUTATION}; }}
+.fn-l {{ font-size: 0.78rem; color: {MUTED}; }}
+.fn-arrow {{ color: #b9b5ad; margin: 0 0.1rem; }}
+.fn-alert {{
+    margin-left: auto; display: inline-flex; align-items: center; gap: 0.5rem;
+    border: 1px solid #f0c3b6; background: #fdf1ec; color: #8f3722;
+    border-radius: 8px; padding: 0.3rem 0.65rem; font-size: 0.78rem;
+}}
+.fn-alert.ok {{ border-color: {LINE}; background: #f4f6f4; color: #4b5563; }}
+.fn-alert .tag {{ font-weight: 700; font-size: 0.68rem; letter-spacing: 0.07em; }}
+
+/* --- the mutation x drug matrix --- */
+.mx {{ display: flex; flex-direction: column; height: 100%; min-height: 0; }}
+.mx-scroll {{ flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }}
+.mx-t {{ width: 100%; border-collapse: separate; border-spacing: 0 3px; }}
+.mx-t thead th {{
+    position: sticky; top: 0; z-index: 2; background: {CARD};
+    font-size: 0.64rem; font-weight: 700; letter-spacing: 0.07em;
+    color: {MUTED}; text-transform: uppercase;
+    padding: 0 0.2rem 0.3rem; text-align: center;
+}}
+.mx-t thead th.l {{ text-align: left; }}
+.mx-t td {{ padding: 0.22rem 0.2rem; }}
+.mx-t td.m {{ font-weight: 650; font-size: 0.84rem; color: {TEXT}; white-space: nowrap; }}
+.mx-t td.r {{ text-align: center; }}
+.mx-t td.c {{
+    text-align: center; font-size: 0.86rem; font-weight: 700;
+    border-radius: 5px; width: 2.1rem; cursor: default;
+}}
+.chip {{
+    border-radius: 999px; padding: 0.08rem 0.4rem;
+    font-size: 0.66rem; font-weight: 600; white-space: nowrap;
+}}
+.mx-more {{ font-size: 0.72rem; color: {MUTED}; padding: 0.4rem 0 0.1rem; }}
+.mx-foot {{ flex: 0 0 auto; border-top: 1px solid {LINE}; margin-top: 0.4rem; padding-top: 0.45rem; }}
+.v-row {{ display: flex; align-items: center; gap: 0.3rem; }}
+.v-label {{
+    font-size: 0.64rem; font-weight: 700; letter-spacing: 0.07em;
+    color: {MUTED}; margin-right: auto;
+}}
+.v-cell {{
+    text-align: center; border-radius: 6px; background: #f2f0ec;
+    padding: 0.18rem 0.4rem; min-width: 2.6rem;
+}}
+.v-rank {{ font-size: 0.8rem; font-weight: 700; color: {TEXT}; }}
+.v-sub {{ font-size: 0.6rem; color: {MUTED}; }}
+.mx-key {{ margin-top: 0.4rem; font-size: 0.68rem; color: {MUTED};
+           display: flex; gap: 0.7rem; flex-wrap: wrap; }}
+.mx-key .g {{ font-weight: 700; margin-right: 0.2rem; color: {TEXT}; }}
 
 /* controls */
 .stButton > button {{ border-radius: 9px; font-weight: 600; }}
@@ -133,39 +210,52 @@ def drug_card(entry):
 # One-screen layout
 # ---------------------------------------------------------------------------
 # The page is one viewport tall and each panel scrolls inside its own card,
-# as in the UI_v3 mockup:
+# as in the Updated_UI mockup:
 #
-#     +---------------- title bar ----------------+
-#     | input |  structure          |  ranked     |   top row: TOP_SHARE
-#     |       |---------------------+-------------|
-#     |       |  heatmap                          |   bottom row: the rest
-#     +-------+-----------------------------------+
+#     +------------------- title bar -------------------+
+#     +------------------ funnel strip -----------------+
+#     | setup   |                     |                 |
+#     |---------|      structure      |     matrix      |   main row
+#     | scatter |       (hero)        |   + verdict     |
+#     +---------+---------------------+-----------------+
+#     |              pocket-wide risk heatmap           |   bottom strip
+#     +-------------------------------------------------+
 #
 # Each panel is an st.container(key="panel-...") and Streamlit puts that key on
-# the panel itself as the class st-key-panel-..., so the CSS can size the four
-# cards directly. No chain of flex wrappers through Streamlit's own nesting,
-# which is what the earlier attempt depended on and what breaks on upgrades.
+# the panel itself as the class st-key-panel-..., so the CSS sizes the cards
+# directly. No chain of flex wrappers through Streamlit's own nesting, which
+# is what an earlier attempt depended on and what breaks on upgrades.
 #
 # The heights are arithmetic on the viewport: 100dvh minus the page padding,
-# the title bar and the gap under it. That is why .tr-bar has a fixed height.
+# the title bar, the funnel strip and the gaps between them. That is why
+# .tr-bar and the funnel strip have fixed heights.
+#
 # Below MIN_AVAIL (a very short window) the cards stop shrinking and the page
 # scrolls instead, so nothing gets crushed. On narrow screens Streamlit stacks
 # the columns, so the sizing is switched off there and the page scrolls.
+#
+# Never write an angle bracket anywhere in this CSS, comments included:
+# Streamlit's sanitiser then drops the whole style block without a word.
 
 SCROLL_THUMB = "#cfcac2"   # a slightly darker LINE, so the bar is visible but quiet
-TOP_SHARE = 0.58           # share of the right-hand height for structure + ranked
-MIN_AVAIL = "560px"
+MAIN_SHARE = 0.68          # share of the height for the main row vs the heatmap
+SETUP_SHARE = 0.56         # within the left column: setup vs the scatter
+MIN_AVAIL = "600px"
 
 FIT_CSS = """
 <style>
 :root {
-    --tr-pad-y: 0.75rem;   /* page padding above the bar and below the cards */
+    --tr-pad-y: 0.7rem;    /* page padding above the bar and below the cards */
     --tr-bar: 3.1rem;      /* must match .tr-bar height */
-    --tr-gap: 1rem;        /* Streamlit's default gap between stacked elements */
+    --tr-funnel: 3.1rem;   /* the funnel strip card */
+    --tr-gap: 0.7rem;      /* gap between stacked rows */
     --tr-avail: max(MIN_AVAIL,
-                    calc(100dvh - 2 * var(--tr-pad-y) - var(--tr-bar) - var(--tr-gap)));
-    --tr-top: calc((var(--tr-avail) - var(--tr-gap)) * TOP_SHARE);
-    --tr-bottom: calc(var(--tr-avail) - var(--tr-gap) - var(--tr-top));
+                    calc(100dvh - 2 * var(--tr-pad-y) - var(--tr-bar)
+                         - var(--tr-funnel) - 3 * var(--tr-gap)));
+    --tr-main: calc(var(--tr-avail) * MAIN_SHARE);
+    --tr-strip: calc(var(--tr-avail) - var(--tr-main));
+    --tr-setup: calc((var(--tr-main) - var(--tr-gap)) * SETUP_SHARE);
+    --tr-scatter: calc(var(--tr-main) - var(--tr-gap) - var(--tr-setup));
 }
 
 [data-testid="stMainBlockContainer"] {
@@ -176,17 +266,23 @@ FIT_CSS = """
    under the bar; this puts it back so the arithmetic above holds */
 .tr-bar { margin-bottom: var(--tr-gap); }
 
-@media (min-width: 900px) {
+@media (min-width: 1000px) {
     /* every card: a fixed height, and its own scrollbar when content is taller */
-    .st-key-panel-input     { height: var(--tr-avail); }
+    .st-key-panel-funnel    { height: var(--tr-funnel); justify-content: center; }
+    .st-key-panel-setup     { height: var(--tr-setup); }
+    .st-key-panel-scatter   { height: var(--tr-scatter); }
     .st-key-panel-structure,
-    .st-key-panel-ranked    { height: var(--tr-top); }
-    .st-key-panel-heatmap   { height: var(--tr-bottom); }
+    .st-key-panel-matrix    { height: var(--tr-main); }
+    .st-key-panel-strip     { height: var(--tr-strip); }
+
     [class*="st-key-panel-"] {
         flex: none; min-height: 0;
         overflow-y: auto; overflow-x: hidden;
         flex-wrap: nowrap;
     }
+    /* the left column holds two stacked cards: it must not add its own gap
+       on top of the arithmetic above */
+    .st-key-col-left { gap: var(--tr-gap); }
 
     /* the 3D viewer grows to fill its card instead of a fixed pixel height */
     .st-key-panel-structure > [data-testid="stElementContainer"]:has(iframe) {
@@ -198,13 +294,31 @@ FIT_CSS = """
     /* block, not the default inline: an inline iframe sits on a text line
        and adds a few pixels under itself, enough to force a scrollbar */
     .st-key-panel-structure iframe { height: 100% !important; display: block; }
+
+    /* The matrix lays out its own scrolling body and pinned verdict strip,
+       so the card gives it the full height and gets out of the way.
+       Every link from the card down to .mx has to be a flex item allowed to
+       shrink (min-height: 0), or the table grows to its natural height and
+       the card clips it instead of scrolling it.
+
+       Streamlit nests markdown four wrappers deep and one of them is an
+       unnamed emotion class, so rather than listing them (and breaking on
+       the next upgrade) this matches every div in the card that contains
+       the matrix. */
+    .st-key-panel-matrix { overflow-y: hidden; }
+    .st-key-panel-matrix div:has(.mx), .st-key-panel-matrix .mx {
+        flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+    }
 }
 
 /* quiet scrollbars, so an inner one does not look like a mistake */
-[class*="st-key-panel-"] { scrollbar-width: thin; scrollbar-color: SCROLL_THUMB transparent; }
-[class*="st-key-panel-"]::-webkit-scrollbar { width: 7px; }
-[class*="st-key-panel-"]::-webkit-scrollbar-track { background: transparent; }
-[class*="st-key-panel-"]::-webkit-scrollbar-thumb { background: SCROLL_THUMB; border-radius: 4px; }
+[class*="st-key-panel-"], .mx-scroll {
+    scrollbar-width: thin; scrollbar-color: SCROLL_THUMB transparent;
+}
+[class*="st-key-panel-"]::-webkit-scrollbar, .mx-scroll::-webkit-scrollbar { width: 7px; }
+[class*="st-key-panel-"]::-webkit-scrollbar-track,
+.mx-scroll::-webkit-scrollbar-track { background: transparent; }
+[class*="st-key-panel-"]::-webkit-scrollbar-thumb,
+.mx-scroll::-webkit-scrollbar-thumb { background: SCROLL_THUMB; border-radius: 4px; }
 </style>
-""".replace("SCROLL_THUMB", SCROLL_THUMB).replace("TOP_SHARE", str(TOP_SHARE))    .replace("MIN_AVAIL", MIN_AVAIL)
-
+""".replace("SCROLL_THUMB", SCROLL_THUMB).replace("MAIN_SHARE", str(MAIN_SHARE))    .replace("SETUP_SHARE", str(SETUP_SHARE)).replace("MIN_AVAIL", MIN_AVAIL)

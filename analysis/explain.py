@@ -55,6 +55,60 @@ def describe(r):
     return " ".join(bits)
 
 
+def describe_cell(mutation, drug):
+    """One sentence for a single matrix cell: this mutation against this drug.
+
+    Shorter than describe(), because the matrix shows dozens at once. Same
+    rule: only things the pipeline measured.
+    """
+    cell = mutation["by_drug"].get(drug, {})
+    if cell.get("risk") is None:
+        return cell.get("reason", "Not modelled in this drug's structure.")
+
+    ev = cell["evidence"]
+    c, a = ev["contact"], ev["anchor"]
+    reach = mutation["reachability"]
+    bits = []
+
+    if a["direct_hit"]:
+        bits.append(f"removes the residue {drug} bonds to")
+    elif c["in_contact"]:
+        bits.append(f"changes a residue touching {drug} at {c['distance']} A")
+    else:
+        bits.append(f"sits {c['distance']} A from {drug}, not touching")
+
+    d_vol = ev["substitution"].get("volume_change")
+    if d_vol is not None and abs(d_vol) > 30:
+        bits.append(f"{'adds' if d_vol > 0 else 'removes'} {abs(d_vol):.0f} cubic angstroms")
+
+    n = reach["codon_changes"]
+    bits.append(f"needs {n} DNA base change{'s' if n > 1 else ''}")
+
+    # not .capitalize(): that lowercases the rest, turning DNA into dna
+    text = "; ".join(bits)
+    return text[0].upper() + text[1:] + "."
+
+
+def summarise_matrix(result):
+    """The headline line above the matrix."""
+    muts, drugs = result["mutations"], result["drugs"]
+    shared = result["program_risk"]
+    flagged = result["funnel"]["flagged"]
+
+    if shared:
+        return (f"{_join(shared)} break{_s(shared)} all {len(drugs)} candidates: "
+                "a shared escape route, so a different chemotype is needed.")
+    if not flagged:
+        return ("No reachable substitution in the pocket is predicted to break "
+                "any candidate.")
+    top = muts[0]
+    broken = [d for d in drugs if top["by_drug"].get(d, {}).get("label") == "broken"]
+    if broken:
+        return (f"{flagged} substitutions flagged. {top['name']} is the clearest "
+                f"threat, breaking {_join(broken)}.")
+    return f"{flagged} substitutions flagged, none breaking a candidate outright."
+
+
 def summarise(result):
     """One line for the whole ranking, for the top of the results panel."""
     ranked = [r for r in result["ranked"] if r.get("score") is not None]

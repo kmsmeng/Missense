@@ -10,6 +10,10 @@ TARGETS = {
     "EGFR": {
         "name": "Epidermal growth factor receptor (human)",
         "uniprot": "P00533",
+        # MANE Select transcript, for the real codon at each position
+        # (analysis/reachability.py). Checked: its CDS is 3633 nt and
+        # translates to exactly the 1210-residue P00533 sequence.
+        "transcript": "ENST00000275493",
         "drugs": {
             "erlotinib": {
                 "pdb": "1M17",       # EGFR kinase domain + erlotinib, 2.6 A
