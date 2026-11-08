@@ -43,6 +43,31 @@ def get_view(target, drug, pos):
 def get_heatmap(target, start, end):
     return service.heatmap(target, start, end)
 
+# removes the default entire top toolbar and menu, and the extra top spacing
+st.markdown("""
+    <style>
+        header[data-testid="stHeader"] {
+            display: none;
+        }
+
+        [data-testid="stToolbar"] {
+            display: none;
+        }
+
+        #MainMenu {
+            visibility: hidden;
+        }
+
+        footer {
+            visibility: hidden;
+        }
+
+        .block-container {
+            padding-top: 0rem;
+        }
+    </style>
+""", unsafe_allow_html=True)
+
 
 # ---------- state ----------
 st.session_state.setdefault("span", 6)
