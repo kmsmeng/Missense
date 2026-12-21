@@ -71,7 +71,8 @@ def constants():
         ("scoring.WEAKENED_ABOVE", scoring.WEAKENED_ABOVE),
         ("reachability.REACH_FACTOR", reachability.REACH_FACTOR),
         ("viability.VIABILITY_FACTOR", viability.VIABILITY_FACTOR),
-        ("viability.CURATED[EGFR]", sorted(viability.CURATED["EGFR"])),
+        *[(f"viability.CURATED[{t}]", sorted(v))
+          for t, v in sorted(viability.CURATED.items())],
         ("motifs.HRD_TO_DFG", motifs.HRD_TO_DFG),
         ("motifs.B3_TO_HRD", motifs.B3_TO_HRD),
         ("motifs.SALT_BRIDGE_MAX", motifs.SALT_BRIDGE_MAX),
@@ -105,7 +106,13 @@ def rows_for(target, drug):
     return rows
 
 
-def take(label, target="EGFR"):
+def take(label, targets=None):
+    """Freeze every target the tool knows, not just one.
+
+    A snapshot is a regression guard, so it has to cover everything a change
+    could move. Files stay named <drug>.csv rather than <target>-<drug>.csv so
+    that snapshots taken before a second target existed remain comparable.
+    """
     folder = f"{ROOT}/{date.today().isoformat()}-{label}"
     os.makedirs(folder, exist_ok=True)
 
@@ -125,8 +132,11 @@ def take(label, target="EGFR"):
         manifest += ["", "Uncommitted at snapshot time:", *
                      [f"  {line}" for line in dirty.splitlines()]]
 
+    pairs = [(t, d) for t in (targets or sorted(service.targets()))
+             for d in sorted(service.drugs(t))]
+
     summary, totals = [], []
-    for drug in sorted(service.drugs(target)):
+    for target, drug in pairs:
         rows = rows_for(target, drug)
         with open(f"{folder}/{drug}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=COLUMNS)
@@ -135,9 +145,9 @@ def take(label, target="EGFR"):
 
         flagged = [r for r in rows if r["label"] in ("broken", "weakened")]
         broken = [r for r in rows if r["label"] == "broken"]
-        totals.append(f"  {drug:<14}{len(rows):>6} scored{len(flagged):>6} flagged"
-                      f"{len(broken):>6} broken")
-        summary += [f"=== {drug} ===",
+        totals.append(f"  {target:<6}{drug:<14}{len(rows):>6} scored"
+                      f"{len(flagged):>6} flagged{len(broken):>6} broken")
+        summary += [f"=== {target} / {drug} ===",
                     f"{len(rows)} scored, {len(flagged)} flagged, {len(broken)} broken",
                     f"  {'rank':<5}{'mutation':<9}{'risk':>7}  {'label':<9}{'nt':>3}",
                     *[f"  {r['rank']:<5}{r['name']:<9}{r['risk']:>7.3f}  "
@@ -148,13 +158,19 @@ def take(label, target="EGFR"):
     _write(f"{folder}/summary.txt",
            "\n".join([f"APOLLO ranking snapshot: {label}", "", *totals, "", *summary]))
 
-    try:
-        _write(f"{folder}/benchmark.txt",
-               benchmark.format_report(benchmark.evaluate(target, "osimertinib")))
-        bench = "written"
-    except FileNotFoundError as e:
-        _write(f"{folder}/benchmark.txt", f"not available:\n{e}")
-        bench = "SKIPPED (no reference data)"
+    # Only EGFR/osimertinib has experimental reference data. Other targets are
+    # snapshotted without one rather than skipped, so a ranking change is still
+    # caught even where nothing can score it.
+    if ("EGFR", "osimertinib") in pairs:
+        try:
+            _write(f"{folder}/benchmark.txt",
+                   benchmark.format_report(benchmark.evaluate("EGFR", "osimertinib")))
+            bench = "written"
+        except FileNotFoundError as e:
+            _write(f"{folder}/benchmark.txt", f"not available:\n{e}")
+            bench = "SKIPPED (no reference data)"
+    else:
+        bench = "not applicable"
 
     print(f"snapshot written: {folder}")
     print("\n".join(totals))
@@ -170,11 +186,20 @@ def _write(path, text):
 
 
 def diff(old, new):
-    """What moved between two snapshots, per drug."""
-    for drug in ("erlotinib", "gefitinib", "osimertinib"):
+    """What moved between two snapshots, per drug.
+
+    Compares whatever drugs both snapshots hold, so an older snapshot taken
+    before a target was added still diffs cleanly against a newer one - it just
+    reports nothing for the drugs it does not contain.
+    """
+    names = sorted({f[:-4] for f in os.listdir(f"{ROOT}/{new}") if f.endswith(".csv")}
+                   & {f[:-4] for f in os.listdir(f"{ROOT}/{old}") if f.endswith(".csv")})
+    missing = sorted({f[:-4] for f in os.listdir(f"{ROOT}/{new}") if f.endswith(".csv")}
+                     - set(names))
+    if missing:
+        print(f"(only in {new}, not compared: {', '.join(missing)})")
+    for drug in names:
         a, b = f"{ROOT}/{old}/{drug}.csv", f"{ROOT}/{new}/{drug}.csv"
-        if not (os.path.exists(a) and os.path.exists(b)):
-            continue
         ra = {r["name"]: r for r in csv.DictReader(open(a, encoding="utf-8"))}
         rb = {r["name"]: r for r in csv.DictReader(open(b, encoding="utf-8"))}
 
