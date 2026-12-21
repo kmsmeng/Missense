@@ -1,0 +1,33 @@
+APOLLO vs experiment — EGFR / osimertinib
+reference: data/validation/egfr_dms_resistance.csv
+
+scored substitutions          285
+with a usable measurement     40
+base rate of resistance       0.75 (n=40, all measured variants at pocket positions)
+
+RANK CORRELATION with measured enrichment (Spearman)
+  population              n   property   disruption    risk
+  all                    40     +0.066       +0.128  +0.061
+  reachable (1 nt)       34     -0.068       -0.004  -0.049
+
+  `risk` is only interpretable on the reachable row: the library is
+  synthetic, so it contains variants the genetic code cannot reach.
+
+FLAGGED SET   7/10 confirmed = 0.7 precision (base rate 0.75)
+  flagged but measured as NOT resistant:
+    D800Y    enrichment   -6.58  risk 0.292  (weakened)
+    A743D    enrichment   -0.70  risk 0.205  (weakened)
+    L792H    enrichment   -0.30  risk 0.158  (weakened)
+
+BIGGEST MISSES — measured resistant, not flagged by us:
+  mutation   enrich    risk  disrupt  nt     reads
+  L718C       +6.51   0.004    0.186   3 1,914,686
+  G719S       +3.02   0.020    0.020   1        54
+  G719V       +1.95   0.079    0.079   1        71
+  D800E       +1.73   0.057    0.057   1        44
+  L718S       +1.60   0.066    0.331   2        17
+  Q791L       +1.34   0.055    0.055   1        29
+  K745T       +1.24   0.022    0.221   1        15
+  G796V       +1.16   0.072    0.072   1        33
+  G796S       +1.16   0.018    0.018   1        16
+  V726L       +1.13   0.062    0.062   1        38

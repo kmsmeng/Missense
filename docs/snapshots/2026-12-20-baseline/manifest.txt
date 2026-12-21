@@ -1,0 +1,29 @@
+snapshot      baseline
+date          2026-12-20
+git commit    a2cadce272922ae3b9699a6d2599160dcb8eb62c
+git subject   rename features.py to property_change.py
+working tree  DIRTY - uncommitted changes present
+
+Scoring constants in force at this snapshot:
+  property_change.WEIGHTS            {'volume': 0.5, 'hydropathy': 0.3, 'charge': 0.2}
+  property_change._MAX_VOL           167.7
+  property_change._MAX_HYD           9.0
+  property_change._MAX_RAW           0.5745
+  scoring.NEAR                       3.5
+  scoring.FAR                        8.0
+  scoring.BACKBONE_FACTOR            0.3
+  scoring.ATOM_FLOOR                 0.6
+  scoring.ATOM_STEP                  0.1
+  scoring.ANCHOR_FACTOR              0.5
+  scoring.COVALENT_BASE              0.6
+  scoring.HOLDS_UP_BELOW             0.15
+  scoring.WEAKENED_ABOVE             0.3
+  reachability.REACH_FACTOR          {1: 1.0, 2: 0.2, 3: 0.02}
+  viability.VIABILITY_FACTOR         0.1
+  viability.ESSENTIAL[EGFR]          [745, 762, 837, 855]
+
+Uncommitted at snapshot time:
+  M analysis/service.py
+  ?? analysis/benchmark.py
+  ?? scripts/check_benchmark.py
+  ?? scripts/snapshot.py
