@@ -64,7 +64,7 @@ for mutation in ("T790M", "C797S", "L718Q", "L844V"):
 # say volume matters most and the measured answer disagrees: a greasy-to-charged
 # swap maxes the hydropathy term even when the two residues are the same size.
 print("=== what drives the property term\n")
-from analysis.features import WEIGHTS, _norms
+from analysis.property_change import WEIGHTS, _norms
 print(f"  {'swap':8} {'volume':>8} {'water':>8} {'charge':>8}   dominant")
 for ref, alt in (("L", "R"), ("T", "M"), ("C", "S"), ("G", "W"), ("D", "V")):
     contrib = {k: WEIGHTS[k] * v for k, v in _norms(ref, alt).items()}

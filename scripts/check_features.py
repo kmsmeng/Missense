@@ -5,7 +5,7 @@
 import os, sys
 sys.path.insert(0, os.getcwd())
 
-from analysis.features import substitution_features, VOLUME
+from analysis.property_change import substitution_features, VOLUME
 
 CASES = [
     ("T", "M", "T790M, the gatekeeper mutation: bulkier, greasier"),

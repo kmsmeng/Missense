@@ -31,7 +31,7 @@ The output is a label and an order, never a decimal presented as a measurement.
 
 from analysis.contacts import contact_map, distance_to_drug
 from analysis.structure import residue_at, one_letter
-from analysis.features import substitution_features
+from analysis.property_change import substitution_features
 
 # --- contact weight: how much does this residue matter to this drug? ---
 
