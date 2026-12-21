@@ -10,11 +10,50 @@ from analysis.structure import load_complex, fetch_sequence
 from analysis.contacts import contact_map
 from analysis.tolerance import fetch_scores, lookup, position_summary
 
-# Known EGFR resistance mutations.
-# TODO: every one of these still needs a citation before it goes in the pitch.
-# They are written from general knowledge of the EGFR literature, not yet verified.
+# Known EGFR resistance mutations, with sources.
+#
+# WHAT IS AND IS NOT ESTABLISHED HERE. The distinction matters, because this
+# list is the evidence for a negative result (AlphaMissense suppresses known
+# resistance mutations), and a negative result built on unverified examples is
+# worth nothing.
+#
+#   VERIFIED AT THE SUBSTITUTION LEVEL - the cited paper names this exact
+#   substitution and shows it confers resistance:
+#     T790M  Kobayashi et al., N Engl J Med 352(8):786-92, 2005
+#            doi:10.1056/NEJMoa044238  PMID 15728811
+#            Pao et al., PLoS Med 2(3):e73, 2005
+#            doi:10.1371/journal.pmed.0020073  PMID 15737014
+#     C797S  Thress et al., Nat Med 21(6):560-2, 2015
+#            doi:10.1038/nm.3854  PMID 25939061
+#     L718Q  Yang et al., Clin Cancer Res 24(13):3097-3107, 2018
+#            doi:10.1158/1078-0432.CCR-17-2310  PMID 29506987
+#            "the L718Q mutation conferred the greatest resistance to
+#             osimertinib, as well as gefitinib resistance when not coexisting
+#             with T790M."
+#
+#   VERIFIED AT THE POSITION LEVEL ONLY - Yang et al. report that mutations at
+#   these residues were found in osimertinib-resistant patients and that the
+#   groups raise osimertinib IC50 in vitro, but the abstract names the groups
+#   ("EGFR G796/C797, L792, and L718/G719 mutations were identified in 24.7%,
+#   10.8%, and 9.7% of the cases") rather than each substitution:
+#     L718M, L792H, L792F, G796S, G796R
+#
+# So: the POSITIONS are all published osimertinib-resistance positions, and
+# three of the eight substitutions are individually confirmed. The specific
+# amino-acid choices in the remaining five are NOT individually verified from
+# the abstract and would need the full text or a variant database to confirm.
+#
+# This does not weaken the conclusion below. The AlphaMissense result is that
+# essentially the whole pocket scores as damaging - 402 of 418 substitutions -
+# so the prior would suppress any resistance mutation at any of these
+# positions regardless of which substitution is the real one.
 KNOWN_RESISTANCE = ["T790M", "C797S", "L718Q", "L718M",
                     "G796S", "G796R", "L792H", "L792F"]
+
+# Which of the above are confirmed substitution-by-substitution, for the
+# printout, so a reader is never shown a verified and an unverified claim in
+# the same column without being told which is which.
+SUBSTITUTION_VERIFIED = {"T790M", "C797S", "L718Q"}
 
 t = TARGETS["EGFR"]
 uniprot = t["uniprot"]
@@ -28,17 +67,22 @@ print("       is a likelier resistance route, so score x (1 - am_score).")
 print("=" * 70)
 
 print("\n1. Known resistance mutations\n")
-print(f"   {'variant':9} {'AM score':>9}  {'class':<18} {'prior factor':>12}")
+print(f"   {'variant':9} {'AM score':>9}  {'class':<18} {'prior factor':>12}  source")
 for v in KNOWN_RESISTANCE:
     ref, pos, alt = v[0], int(v[1:-1]), v[-1]
     am = lookup(uniprot, ref, pos, alt)
     if not am:
         print(f"   {v:9} not in the AlphaMissense file")
         continue
+    cite = ("substitution cited" if v in SUBSTITUTION_VERIFIED
+            else "position cited, substitution not individually verified")
     print(f"   {v:9} {am['score']:>9.3f}  {am['class']:<18} "
-          f"{1 - am['score']:>12.3f}")
+          f"{1 - am['score']:>12.3f}  {cite}")
 print("\n   The last column is what the prior would multiply the score by.")
-print("   Every known resistance mutation would be suppressed to near zero.")
+print("   Every known resistance mutation would be suppressed. Most to near")
+print("   zero: T790M to 0.034 and L718Q to 0.004, i.e. erased. The mildest,")
+print("   L792F at 0.344, still loses two thirds of its score. Not one of them")
+print("   is left where a ranking would surface it.")
 
 # 2. the pocket as a whole
 pocket = set()

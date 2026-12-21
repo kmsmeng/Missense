@@ -351,10 +351,11 @@ The measurement:
 | target / drug | known-answer set | in the 4.0 Å contact set | flagged |
 |---|---|---|---|
 | EGFR / osimertinib | 40 well-powered DMS variants at pocket positions | — | precision 0.80 (n = 5) |
-| ABL1 / imatinib | 21 clinically reported resistance mutations | 6 of 21 | **2 of 21** |
+| ABL1 / imatinib | 89 published imatinib-insensitive mutations | 13 of 89 | **4 of 89**, or **4 of 13** in-pocket |
 
-15 of the 21 ABL1 mutations are 9–17 Å from imatinib. They are not weakly
-scored, they are **unscoreable**: imatinib binds the DFG-out inactive
+76 of the 89 ABL1 mutations lie outside the 4.0 Å contact set, several 9–17 Å
+from imatinib. They are not weakly scored, they are **unscoreable**: imatinib
+binds the DFG-out inactive
 conformation, and the dominant mechanism of imatinib resistance is a mutation
 that shifts the conformational equilibrium back toward the active state, which
 confers resistance without touching the drug.
@@ -363,6 +364,23 @@ confers resistance without touching the drug.
 what this score models, which made a contact-disruption model look like a
 general approach to drug resistance. It is not one. It is a contact-disruption
 model, which is a narrower claim and a testable one.
+
+Read the **conditional** figure rather than the raw recall. Raw recall mixes
+two different failures: substitutions this method cannot see in principle, and
+substitutions it can see and scores badly. Only the second is a scoring problem.
+Inside the pocket the recall is 4 of 13, and the misses there are conservative
+swaps (F317L 0.048, F317I 0.059, V289I 0.073, F317V 0.092) that the
+direction-blind property term under-weights — which is fixable. The 76 outside
+the pocket are not.
+
+The ABL1 reference set is Table 1, row 1 of Soverini et al., *J Hematol Oncol*
+12:131 (2019), doi:10.1186/s13045-019-0815-5 (open access, PMC6894351),
+compiled there from published studies 2001–2018. It is transcribed from the
+source, and `scripts/check_abl1.py` asserts that all 89 reference residues match
+P00519 and all 89 positions lie inside the kinase domain the paper defines as
+"amino acids 235 through 498 of the ABL1 **1a** protein isoform" — which is also
+independent confirmation of the isoform convention this project uses.
+**[verified]**
 
 Mechanisms outside scope, in rough order of how much they cost:
 
@@ -401,6 +419,91 @@ Python 3.13, virtual environment at `.mutenv`, run as
 plotly 7.1.0, pandas 3.1.0, biopython 1.88, requests 2.34.2.
 
 All structures and sequences are cached under `data/` after first download, so
-runs are offline and deterministic. Twelve check scripts under `scripts/`
+runs are offline and deterministic. Fourteen check scripts under `scripts/`
 assert the invariants; `scripts/snapshot.py` freezes the full ranking with the
 constants in force.
+
+---
+
+## 6. References
+
+Every published claim this project tests itself against, with the paper whose
+abstract was checked for it. Found via PubMed.
+
+**EGFR resistance — the known-answer scorecard in `scripts/check_scoring.py`**
+
+1. Kobayashi S, Boggon TJ, Dayaram T, et al. "EGFR mutation and resistance of
+   non-small-cell lung cancer to gefitinib." *N Engl J Med* 352(8):786–92, 2005.
+   [doi:10.1056/NEJMoa044238](https://doi.org/10.1056/NEJMoa044238) · PMID 15728811
+   — T790M confers gefitinib resistance.
+
+2. Pao W, Miller VA, Politi KA, et al. "Acquired resistance of lung
+   adenocarcinomas to gefitinib or erlotinib is associated with a second
+   mutation in the EGFR kinase domain." *PLoS Med* 2(3):e73, 2005.
+   [doi:10.1371/journal.pmed.0020073](https://doi.org/10.1371/journal.pmed.0020073) · PMID 15737014
+   — T790M against **erlotinib** as well as gefitinib. Reference 1 is a
+   gefitinib case report and does not cover the erlotinib claim.
+
+3. Cross DAE, Ashton SE, Ghiorghiu S, et al. "AZD9291, an irreversible EGFR
+   TKI, overcomes T790M-mediated resistance to EGFR inhibitors in lung cancer."
+   *Cancer Discov* 4(9):1046–61, 2014.
+   [doi:10.1158/2159-8290.CD-14-0337](https://doi.org/10.1158/2159-8290.CD-14-0337) · PMID 24893891
+   — osimertinib (AZD9291) inhibits T790M. This is the source for the one row
+   in the scorecard where the same substitution has **opposite** outcomes
+   against different drugs, which is the behaviour per-drug scoring exists for.
+
+4. Thress KS, Paweletz CP, Felip E, et al. "Acquired EGFR C797S mutation
+   mediates resistance to AZD9291 in non-small cell lung cancer harboring EGFR
+   T790M." *Nat Med* 21(6):560–2, 2015.
+   [doi:10.1038/nm.3854](https://doi.org/10.1038/nm.3854) · PMID 25939061
+   — C797S confers osimertinib resistance.
+
+5. Yang Z, Yang N, Ou Q, et al. "Investigating Novel Resistance Mechanisms to
+   Third-Generation EGFR Tyrosine Kinase Inhibitor Osimertinib in Non-Small
+   Cell Lung Cancer Patients." *Clin Cancer Res* 24(13):3097–3107, 2018.
+   [doi:10.1158/1078-0432.CCR-17-2310](https://doi.org/10.1158/1078-0432.CCR-17-2310) · PMID 29506987
+   — L718, L792 and G796/C797 as osimertinib-resistance **positions**; L718Q
+   individually, as conferring the greatest resistance. Note the scope limit
+   recorded in `check_tolerance.py`: the abstract names residue groups, so
+   L718M, L792H, L792F, G796S and G796R are verified at the position level
+   only.
+
+**ABL1 / imatinib — the reference set in `scripts/check_abl1.py`**
+
+6. Soverini S, Abruzzese E, Bocchia M, et al. "Next-generation sequencing for
+   BCR-ABL1 kinase domain mutation testing in patients with chronic myeloid
+   leukemia: a position paper." *J Hematol Oncol* 12:131, 2019.
+   [doi:10.1186/s13045-019-0815-5](https://doi.org/10.1186/s13045-019-0815-5) · PMID 31801582 · PMC6894351
+   — Table 1, row 1: 89 mutations poorly sensitive to imatinib, compiled from
+   published studies 2001–2018. Also the source for the **isoform 1a**
+   numbering convention ("amino acids 235 through 498 of the ABL1 1a protein
+   isoform").
+
+7. Soverini S, Hochhaus A, Nicolini FE, et al. "BCR-ABL kinase domain mutation
+   analysis in chronic myeloid leukemia patients treated with tyrosine kinase
+   inhibitors: recommendations from an expert panel on behalf of European
+   LeukemiaNet." *Blood* 118(5):1208–15, 2011.
+   [doi:10.1182/blood-2010-12-326405](https://doi.org/10.1182/blood-2010-12-326405) · PMID 21562040
+   — the canonical ELN recommendations. **Not used**: paywalled, not in PMC,
+   and both the publisher and ScienceDirect refuse automated access, so its
+   table could not be read. Reference 6 supplied the equivalent table.
+
+**Structures**
+
+8. Nagar B, Bornmann WG, Pellicena P, et al. "Crystal structures of the kinase
+   domain of c-Abl in complex with the small molecule inhibitors PD173955 and
+   imatinib (STI-571)." *Cancer Res* 62(15):4236–43, 2002. — PDB 1IEP.
+   *(Citation recorded from the structure's deposition; not independently
+   verified against the paper.)*
+
+**Scales and methods**
+
+9. Tien MZ, Meyer AG, Sydykova DK, et al. "Maximum allowed solvent
+   accessibilites of residues in proteins." *PLoS ONE* 8(11):e80635, 2013. —
+   the per-residue maximum accessible surface areas in `analysis/burial.py`
+   (theoretical values). *(Citation recorded as the standard source for these
+   values; not independently verified against the paper.)*
+
+Kyte–Doolittle hydropathy, Zamyatnin side-chain volumes and NCBI translation
+table 1 are cited inline in `analysis/property_change.py` and
+`analysis/reachability.py`.

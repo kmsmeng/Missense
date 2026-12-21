@@ -102,14 +102,42 @@ is the best evidence yet that the restraint was right rather than lucky.
 
 **3. The recall result.**
 
-Against 21 clinically reported imatinib-resistance mutations (provenance below):
+Against the published imatinib-insensitive spectrum — Table 1, row 1 of Soverini
+et al., *J Hematol Oncol* 12:131 (2019), doi:10.1186/s13045-019-0815-5, open
+access, compiled there from published studies 2001–2018:
 
 ```
-in the 4.0 A contact set :  6 of 21
-flagged by APOLLO        :  2 of 21   (recall 0.10)
+in the 4.0 A contact set : 13 of 89  (15%)
+flagged by APOLLO        :  4 of 89  (recall 0.04)
+flagged, of the in-pocket :  4 of 13  (recall 0.31)   <- the informative one
 ```
 
-Only T315I (rank 4) and Y253H (rank 40) are flagged.
+Flagged: T315I (rank 4), L370P (12), V289A (39), Y253H (40).
+
+The 13 in-pocket mutations and their scores:
+
+| mutation | dist Å | risk | outcome |
+|---|---|---|---|
+| T315I | 2.88 | 0.384 | rank 4 |
+| L370P | 3.80 | 0.342 | rank 12 |
+| V289A | 3.84 | 0.190 | rank 39 |
+| Y253H | 3.56 | 0.174 | rank 40 |
+| F382L | 3.40 | 0.136 | not flagged |
+| A380T | 3.33 | 0.121 | not flagged |
+| F317C | 3.33 | 0.119 | not flagged |
+| F317V | 3.33 | 0.092 | not flagged |
+| L248V | 3.63 | 0.085 | not flagged |
+| V289I | 3.84 | 0.073 | not flagged |
+| F317I | 3.33 | 0.059 | not flagged |
+| F317L | 3.33 | 0.048 | not flagged |
+| Y253F | 3.56 | 0.140 | not flagged |
+
+**Read the conditional figure, not the raw recall.** Raw recall mixes two
+different failures: substitutions this method cannot see in principle, and
+substitutions it can see and scores badly. Only the second is a scoring problem,
+and inside the pocket the misses are almost all conservative swaps — four of the
+five F317 variants, V289I, L248V — which the direction-blind property term
+under-weights. **That part is fixable. The 76 outside the pocket are not.**
 
 ## Interpretation
 
@@ -149,15 +177,35 @@ That is a narrower claim than "a general tool against all kinds of drug
 resistance", and it is the honest one. It is also *falsifiable and useful*,
 which the broader claim was not.
 
-**What could still be wrong.** The clinical list is the weak link: it was
-assembled from general knowledge of the literature, not transcribed from the
-source, and the source is cited so it can be checked — Soverini et al.,
-*Blood* 118(5):1208–15 (2011), doi:10.1182/blood-2010-12-326405, PMID 21562040
-(European LeukemiaNet expert panel). Residue identities are independently
-verified against P00519 by `check_abl1.py`, which catches a transcription error
-but not an omission. **Before any recall number here goes in a paper, the list
-must be checked against that table.** A second structure of ABL1 (2HYY) would
-also test whether the pocket definition is robust to crystal choice.
+**On the reference set.** An earlier version of this experiment used 21
+mutations assembled from general knowledge rather than transcribed from a
+source. That was replaced with the published table above. The revision mattered
+in both directions: 20 of the 21 appear in the published table, but **L387M does
+not** (the table has L387F and L387V), and the published list credits APOLLO
+with two hits the hand-made list had missed entirely — **L370P at rank 12 and
+V289A at rank 39**. A hand-assembled reference set was wrong about both the
+numerator and the denominator.
+
+Two independent checks on the transcription are asserted by `check_abl1.py`:
+all 89 reference residues match P00519, and all 89 positions fall inside the
+kinase domain the paper defines as "amino acids 235 through 498 of the ABL1 **1a**
+protein isoform". The second is also **independent confirmation of the isoform
+convention** — the paper states 1a numbering explicitly, which is what this
+target entry assumes and what the clinical T315 numbering requires.
+
+The ELN recommendations paper (Soverini et al., *Blood* 118(5):1208–15, 2011,
+doi:10.1182/blood-2010-12-326405, PMID 21562040) was the first source tried.
+Both the publisher and ScienceDirect return HTTP 403 to automated access and it
+is not in PubMed Central, so it could not be read; the 2019 position paper by
+the same lead author is open access and carries the equivalent table.
+
+**What could still be wrong.** The 2019 table is a compiled resistance spectrum,
+not one cohort's observations, so it has no frequency weighting — a method that
+found only T315I would score the same recall as one that found only F486S, which
+is clinically absurd. The paper marks its most frequent mutations in boldface,
+which does not survive text extraction, so that weighting is unavailable here
+and the recall figure treats all 89 as equal. A second ABL1 structure (2HYY)
+would also test whether the pocket definition is robust to crystal choice.
 
 ## Decision
 

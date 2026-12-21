@@ -92,12 +92,13 @@ Measured on two targets (EXP-006):
 | target / drug | known-answer set | in contact set | flagged |
 |---|---|---|---|
 | EGFR / osimertinib | 40 DMS variants at pocket positions | — | precision 0.80 (n = 5) |
-| ABL1 / imatinib | 21 clinically reported mutations | 6 of 21 | **2 of 21** |
+| ABL1 / imatinib | 89 published imatinib-insensitive mutations | 13 of 89 | **4 of 89** (4 of 13 in-pocket) |
 
-T315I ranks 4 of 399 untuned. But 15 of the 21 ABL1 mutations sit 9–17 Å from
-imatinib and act by shifting the DFG-out/DFG-in equilibrium — resistance without
-touching the drug. They are unscoreable by a contact model, not under-scored by
-this one.
+T315I ranks 4 of 399 untuned. But 76 of the 89 ABL1 mutations fall outside the
+contact set, acting by shifting the DFG-out/DFG-in equilibrium — resistance
+without touching the drug. They are unscoreable by a contact model, not
+under-scored by this one. Read the in-pocket figure (4 of 13) for how the
+*scoring* is doing; the rest is architecture.
 
 **EGFR flattered the method**: its resistance is dominated by precisely what the
 score models (steric gatekeeper, covalent anchor). One target hid the boundary;

@@ -8,6 +8,49 @@ Format: date — what changed — measured effect — reference.
 
 ---
 
+## 2026-12-21 — Scope statement shown in the app *(no score change)*
+
+EXP-006 established that APOLLO only sees mutations that contact the drug. That
+was written in `METHODS.md` §3a and nowhere a user would look. The app showed a
+47-row list for ABL1/imatinib with no indication that 76 of 89 published
+resistance mutations are invisible to it by construction.
+
+New `scope` field on `service.triage()`, rendered by a new
+`ui.ranking.scope_html()` directly beneath the ranked list:
+
+> Only residues that touch the drug are scored, so a mutation that causes
+> resistance without contacting it — by shifting the protein's shape, or
+> through expression — cannot appear here at all. **Absence from this list is
+> not evidence of safety.**
+
+Placed under the list rather than in a help page because the dangerous reading
+of this tool is the *absent row*: "not on the list" reads naturally as "probably
+safe", and for a contact-based score it often means "invisible to this method".
+
+**Two bugs found while doing it:**
+
+- **The `limitation` text was never displayed.** `ui.heatmap.caption()` took it
+  as a *truthiness flag* and rendered a hardcoded sentence of its own, so the
+  text `service.triage()` composed reached no one — and the two had drifted, the
+  hardcoded copy still describing the property term in words the service had
+  stopped using. Fixed: `caption()` now renders what it is passed.
+- **`check_page.py` was asserting the wrong thing.** It tested
+  `'does not check ' in body`, which matched the hardcoded caption, so it would
+  have passed with the service's text entirely absent. Now it compares against
+  `html.escape(r["scope"])` and `html.escape(r["limitation"])` — the escaping
+  matters, since `protein's` renders as `protein&#x27;s`.
+
+**Also fixed:** `limitation` said "the four catalytic residues". That count is
+per-target since EXP-004 — four for a textbook kinase, three for MEK1, zero for
+a non-kinase — so it is now read from the scan. The claim about the property
+term was also reworded from "scores any greasy-to-charged swap as severe" to
+the accurate "scores a swap by how big the change is, not by which direction it
+goes".
+
+**Measured effect: none.** 0 rows changed across all four target/drug pairs.
+
+→ snapshot `snapshots/2026-12-21-scope-statement`
+
 ## 2026-12-21 — Second target added: ABL1 / imatinib
 
 The first target added since the tool was built, and therefore the first real
@@ -34,10 +77,11 @@ entry for this target — the payoff from the motif work.
   filter should catch — but F382L is a reported clinical resistance mutation, so
   the position is viable and must not be filtered. The same judgement EXP-001
   made about G719, reached on different biology.
-- **Recall against 21 clinically reported imatinib-resistance mutations is
-  0.10.** Only T315I and Y253H are flagged.
+- **Recall against the published imatinib-insensitive spectrum is 0.04** — 4 of
+  89 (Soverini et al. 2019, Table 1). Inside the pocket it is 4 of 13: T315I
+  (rank 4), L370P (12), V289A (39), Y253H (40).
 
-**The recall result is a finding, not a defect to tune away.** 15 of 21 are
+**The recall result is a finding, not a defect to tune away.** 76 of 89 are
 outside the 4.0 Å contact set entirely, several at 9–17 Å — unscoreable, not
 under-scored. Imatinib binds the DFG-out inactive conformation, and the dominant
 resistance mechanism shifts the conformational equilibrium back toward the
@@ -244,4 +288,4 @@ Carried forward so they are not rediscovered. See `METHODS.md` for detail.
 | Thresholds 0.15 / 0.30 uncalibrated | `scoring.py` | Hand-set; correspond to no measured probability. |
 | 4.0 Å contact cutoff may be too tight | `contacts.py` | T790 is not in osimertinib's contact set, so T790I scores as out-of-pocket. |
 | **No conformational term** | the whole method | **The principal limitation.** 15 of 21 clinical imatinib-resistance mutations lie 9–17 Å from the drug and act by shifting the DFG-out/DFG-in equilibrium. Unscoreable by a contact model at any cutoff. EXP-006. |
-| Tool presents itself as general in the UI | `triage.py`, `README.md` | The scope established by EXP-006 — contact disruption only — is stated in the docs but not in the app. |
+| ~~Tool presents itself as general in the UI~~ | ~~`triage.py`~~ | **Resolved 2026-12-21** — scope statement now shown under the ranked list. `README.md` (the project root one, not `docs/`) still describes the tool in general terms. |

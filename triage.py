@@ -157,6 +157,16 @@ with ranking_panel:
                     unsafe_allow_html=True)
         st.markdown(ranking.ranking_html(result), unsafe_allow_html=True)
 
+        # The scope statement, directly under the list it qualifies rather
+        # than in a help page nobody opens. The dangerous reading of this
+        # tool is the ABSENT row - "not on the list" reads as "probably
+        # safe", and for a contact-based score it often means "invisible to
+        # this method". On ABL1/imatinib that is 76 of 89 published
+        # resistance mutations. A reader who takes the list as exhaustive
+        # stops looking in the one place the answer is, so this is the last
+        # thing they should read before acting on the ranking.
+        st.markdown(ranking.scope_html(result), unsafe_allow_html=True)
+
 
 # ---------- the CSV and the residue context, filled now that focus is known ----------
 with download_slot:

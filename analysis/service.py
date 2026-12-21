@@ -335,14 +335,37 @@ def triage(target, drug, cutoff=4.0, limit=None):
                 "DNA base changes the substitution needs and whether the mutant "
                 "kinase would still function. Prioritisation for validation, "
                 "not a measurement.",
+        # THE scope statement, and the most important sentence the app shows.
+        #
+        # Everything here is scored from residues that touch the drug, so a
+        # substitution that confers resistance WITHOUT touching the drug cannot
+        # appear in the ranking at any position. That is not a tuning problem;
+        # it is what a contact-disruption model is. Measured on ABL1/imatinib,
+        # 76 of 89 published resistance mutations fall outside the contact set
+        # (docs/experiments/EXP-006).
+        #
+        # It is stated because the dangerous reading of this tool is the
+        # absent row: "not on the list" naturally reads as "probably safe",
+        # and here it often means "invisible to this method". A lab acting on
+        # that would stop looking in the one place the answer is.
+        "scope": "Only residues that touch the drug are scored, so a mutation "
+                 "that causes resistance without contacting it - by shifting "
+                 "the protein's shape, or through expression - cannot appear "
+                 "here at all. Absence from this list is not evidence of "
+                 "safety.",
         # Stated in the UI rather than left for the reader to discover. The
         # catalytic filter removed the dead-kinase substitutions from the head
         # of the list; it did not make the physicochemical term good.
-        "limitation": "Substitutions at the four catalytic residues are "
-                      "discounted, but nothing here checks whether the mutant "
-                      "protein still folds, and the property term scores any "
-                      "greasy-to-charged swap as severe wherever it lands. "
-                      "Read the order as a shortlist, not a verdict.",
+        #
+        # The catalytic count is read from the scan, not hardcoded: it is four
+        # for a textbook kinase, three where the beta-3 lysine motif does not
+        # match, and zero for a target that is not a protein kinase.
+        "limitation": (
+            f"{len(out['viability']['essential'])} catalytic residues are "
+            "discounted, but nothing here checks whether the mutant protein "
+            "still folds, and the property term scores a swap by how big the "
+            "change is, not by which direction it goes. Read the order as a "
+            "shortlist, not a verdict."),
         # the two axes, for the scatter: every scored mutation as one point
         "scatter": [{"name": m["name"],
                      "disruption": m["by_drug"][drug]["disruption"] or 0,

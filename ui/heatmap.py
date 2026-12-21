@@ -15,6 +15,8 @@ original residue is drawn as a labelled blank in a distinct neutral, every
 cell has a hover tooltip, and a table of the same numbers sits beside it.
 """
 
+import html
+
 import plotly.graph_objects as go
 
 from ui import theme
@@ -136,12 +138,14 @@ def caption(drug, selected=None, limitation=None):
     if selected:
         bits.append(f"The outlined cell is {selected[0]}{selected[1]}.")
     if limitation:
-        # The caption has room for the short form; the full sentence is in
-        # the evidence panel, and this must never be dropped entirely.
-        # Keep it true: the catalytic residues ARE now discounted, so the old
-        # blanket "does not check whether the protein still works" would
-        # undersell the filter while still being read as the whole limit.
-        bits.append("<i>Discounts the catalytic residues; does not check "
-                    "folding, and scores any greasy-to-charged swap as "
-                    "severe.</i>")
+        # Render what was PASSED IN, not a copy of it.
+        #
+        # This used to append a hardcoded sentence and use `limitation` only as
+        # a truthiness flag, which meant the text service.triage() composes was
+        # never shown to anyone, and the two drifted: the hardcoded line still
+        # said "any greasy-to-charged swap" after the service had stopped
+        # saying that, and claimed a fixed count of catalytic residues after
+        # that count became per-target. A caveat the app does not display is
+        # not a caveat.
+        bits.append(f"<i>{html.escape(limitation)}</i>")
     return " ".join(bits)

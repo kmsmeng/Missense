@@ -143,3 +143,37 @@ def context_html(position, context, variant=None):
     bits.append('<span class="am-x am-c">Predicts damage to the protein\'s own '
                 'function, not drug binding. Not part of the ranking.</span>')
     return f'<div class="am">{"".join(bits)}</div>'
+
+
+def scope_html(result):
+    """The scope statement and the limitation, under the ranked list.
+
+    Separate from the ranking table so it can never be scrolled away with it:
+    this is the sentence a reader needs in order to interpret an EMPTY row
+    correctly, and it is the one caveat that changes what they do next.
+
+    Two sentences, deliberately in this order:
+
+      scope       what the method cannot see at all. A mutation that confers
+                  resistance without touching the drug is absent from the
+                  ranking at every position, however it is scored. On
+                  ABL1/imatinib that is 76 of 89 published resistance
+                  mutations, so for some targets this is most of the answer.
+      limitation  what it sees but scores imperfectly: folding is unchecked,
+                  and the property term is direction-blind.
+
+    Scope first because it is the one that can mislead by omission. A reader
+    who believes the list is exhaustive will read a missing mutation as a
+    negative result, which is the single most damaging way to misuse this.
+    """
+    if not result:
+        return ""
+    bits = []
+    if result.get("scope"):
+        bits.append(
+            f'<div class="tr-scope"><span class="tr-scope-h">Scope</span>'
+            f'{html.escape(result["scope"])}</div>')
+    if result.get("limitation"):
+        bits.append(f'<div class="tr-foot tr-lim">'
+                    f'{html.escape(result["limitation"])}</div>')
+    return "".join(bits)

@@ -30,26 +30,49 @@ from analysis.targets import KNOWN_MISMATCHES, TARGETS
 TARGET, DRUG = "ABL1", "imatinib"
 PDB, LIGAND = "1IEP", "STI"
 
-# Mutations reported in association with imatinib resistance in CML.
+# Mutations poorly sensitive to imatinib, as published.
 #
-# PROVENANCE, STATED PLAINLY: this list was assembled from general knowledge of
-# the clinical literature, NOT transcribed from the source below. The source is
-# the right one to verify it against and is cited so that it can be:
+# PROVENANCE. This is Table 1, row 1 ("Mutations poorly sensitive to imatinib")
+# of:
 #
-#     Soverini S, Hochhaus A, Nicolini FE, et al. "BCR-ABL kinase domain
-#     mutation analysis in chronic myeloid leukemia patients treated with
-#     tyrosine kinase inhibitors: recommendations from an expert panel on
-#     behalf of European LeukemiaNet." Blood 118(5):1208-15, 2011.
-#     doi:10.1182/blood-2010-12-326405  PMID 21562040
+#     Soverini S, Abruzzese E, Bocchia M, et al. "Next-generation sequencing
+#     for BCR-ABL1 kinase domain mutation testing in patients with chronic
+#     myeloid leukemia: a position paper." Journal of Hematology & Oncology
+#     12:131, 2019.  doi:10.1186/s13045-019-0815-5  PMID 31801582
+#     Open access: PMC6894351
 #
-# Before any of these numbers go in a paper, the list must be checked against
-# that table. The residue identities ARE independently verified here against
-# P00519, which catches a transcription error but not an omission.
-CLINICAL = [
-    "M244V", "L248V", "G250E", "Q252H", "Y253F", "Y253H", "E255K", "E255V",
-    "D276G", "F311L", "T315I", "F317L", "M343T", "M351T", "E355G", "F359V",
-    "V379I", "F382L", "L387M", "H396P", "H396R",
-]
+# The table is described there as "based on the integration of published
+# studies (2001-2018) reporting the mutation status of TKI-resistant patients
+# and experimental data", so it is a compiled resistance spectrum rather than
+# one cohort's observations - which is what we want for a recall denominator.
+#
+# Transcribed from the open-access full text, not from memory. An earlier
+# version of this script used a 21-mutation list assembled from general
+# knowledge; 20 of those 21 appear here, and L387M did not - the table has
+# L387F and L387V. That is why the list is now transcribed from a source.
+#
+# Two independent checks on the transcription, both asserted below:
+#   - every reference residue matches P00519 (all 89 do)
+#   - every position lies inside the kinase domain the paper defines as
+#     "amino acids 235 through 498 of the ABL1 1a protein isoform"
+# The second also CONFIRMS OUR ISOFORM CHOICE: the paper states 1a numbering
+# explicitly, which is the convention this target entry assumes.
+#
+# Note this is the imatinib row only. The paper gives separate, much shorter
+# rows for dasatinib, nilotinib, bosutinib and ponatinib. Mutations are listed
+# without frequencies; the paper marks the most frequent ones in boldface,
+# which does not survive text extraction, so no frequency ranking is used here.
+KD_RANGE = (235, 498)        # the paper's own definition of the screened region
+
+CLINICAL = """
+M237V I242T M244V K247R L248V G250E G250R Q252R Q252H Y253F Y253H E255K
+E255V E258D W261L L273M E275K E275Q D276G T277A E279K V280A V289I V289A E292Q
+E292V I293V L298V F311L F311I T315I F317L F317V F317I F317C Y320C L324Q Y342H
+M343T A344V A350V M351T E355D E355G E355A F359V F359I F359C F359L D363Y L364I
+A365V A366G L370P V371A E373K V379I A380T F382L L384M L387F L387V M388L H396R
+H396P H396A A397P S417F S417Y I418S I418V A433T S438C E450K E450G E450A E450V
+E453G E453A E453K E453V E453Q E459K E459V E459G E459Q M472I P480L F486S
+""".split()
 
 failures = []
 
@@ -142,14 +165,17 @@ print("   Same call as the EGFR glycine-rich loop, reached independently.")
 check(382 not in det["found"], "the DFG phenylalanine is not treated as essential")
 
 # ------------------------------------------- 4. the clinical known-answer test
-print("\n4. Against clinically reported imatinib resistance mutations")
-print("   (provenance and citation in the source of this script)\n")
+print("\n4. Against the published imatinib-resistance spectrum")
+print("   Soverini et al., J Hematol Oncol 12:131 (2019), Table 1, row 1")
+print("   doi:10.1186/s13045-019-0815-5 - %d mutations\n" % len(CLINICAL))
+
+check(all(KD_RANGE[0] <= int(m[1:-1]) <= KD_RANGE[1] for m in CLINICAL),
+      "every listed position is inside the paper's kinase domain (%d-%d)" % KD_RANGE)
+check(len(set(CLINICAL)) == len(CLINICAL), "no duplicate entries in the transcription")
 
 allsc = {x["name"]: x for x in service.scores(TARGET, DRUG)["scored"]}
-print("   %-7s %-7s %-10s %-8s %-8s %s"
-      % ("mut", "ref ok", "in pocket", "dist A", "risk", "outcome"))
-
 wrong_ref, n_pocket, n_flagged = [], 0, 0
+shown = []
 for m in CLINICAL:
     ref, pos, alt = m[0], int(m[1:-1]), m[-1]
     if seq[pos - 1] != ref:
@@ -161,12 +187,18 @@ for m in CLINICAL:
     sc = allsc.get(m)
     n_pocket += here
     n_flagged += m in ranked
-    print("   %-7s %-7s %-10s %-8s %-8s %s"
-          % (m, "yes" if seq[pos - 1] == ref else "NO",
-             "yes" if here else "no",
-             ("%.2f" % dist) if dist is not None else "n/a",
-             sc["risk"] if sc else "-",
-             ("rank %d" % ranked[m]["rank"]) if m in ranked else "not flagged"))
+    if here:                      # only the in-pocket ones are worth a row
+        shown.append("   %-7s %-7s %-8s %-8s %s"
+                     % (m, "yes" if seq[pos - 1] == ref else "NO",
+                        ("%.2f" % dist) if dist is not None else "n/a",
+                        sc["risk"] if sc else "-",
+                        ("rank %d" % ranked[m]["rank"]) if m in ranked
+                        else "not flagged"))
+
+print("   The %d that are inside the 4.0 A contact set:\n" % n_pocket)
+print("   %-7s %-7s %-8s %-8s %s" % ("mut", "ref ok", "dist A", "risk", "outcome"))
+for line in shown:
+    print(line)
 
 check(not wrong_ref,
       "every listed mutation's reference residue matches P00519")
@@ -174,6 +206,8 @@ check(not wrong_ref,
 print("\n   in the 4.0 A contact set : %2d of %d" % (n_pocket, len(CLINICAL)))
 print("   flagged by APOLLO        : %2d of %d  (recall %.2f)"
       % (n_flagged, len(CLINICAL), n_flagged / len(CLINICAL)))
+print("   flagged, OF THE IN-POCKET: %2d of %d  (recall %.2f)  <- the informative one"
+      % (n_flagged, n_pocket, n_flagged / n_pocket))
 
 # This is the finding. It is not a bug to be fixed by tuning.
 print("""
@@ -188,15 +222,20 @@ print("""
    it. APOLLO models steric and chemical disruption of a contact. It does not
    model conformational equilibrium, and this is where that boundary shows.
 
-   Of the few that ARE in the pocket, most score low because they are
-   conservative swaps - F317L, Y253F, F382L, L248V - which the
-   direction-blind property term under-weights.
+   READ THE CONDITIONAL FIGURE, NOT THE RAW RECALL. Raw recall mixes two
+   different failures: substitutions this method cannot see in principle, and
+   substitutions it can see and scores badly. Only the second is a scoring
+   problem. Of the %d inside the pocket, %d are flagged, and the misses there
+   are mostly conservative swaps - F317L 0.048, F317I 0.059, V289I 0.073,
+   F317V 0.092 - which the direction-blind property term under-weights. That
+   part IS fixable; the %d outside the pocket are not.
 
    EGFR FLATTERED THE METHOD. EGFR resistance is dominated by exactly what
    APOLLO models: a gatekeeper that sterically blocks the drug (T790M) and
    loss of a covalent anchor (C797S). One target made the approach look
    general. The second target shows its actual domain of validity.
-""" % (len(CLINICAL) - n_pocket, len(CLINICAL)))
+""" % (len(CLINICAL) - n_pocket, len(CLINICAL),
+       n_pocket, n_flagged, len(CLINICAL) - n_pocket))
 
 # -------------------------------------------------------------- verdict
 print("=" * 74)

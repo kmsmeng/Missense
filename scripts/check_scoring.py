@@ -16,13 +16,53 @@ from analysis.targets import TARGETS
 from analysis.structure import load_complex, fetch_sequence
 from analysis.scoring import vulnerability, LABELS
 
-# Expected outcomes from the literature.
-# TODO: each still needs a citation before it goes in the pitch.
+# Expected outcomes from the literature, one citation per claim.
+#
+# Each entry below was checked against the cited paper's abstract, and the
+# sentence that supports it is quoted. These are the four claims this project
+# tests itself against, so a claim resting on "everybody knows" would be the
+# weakest link in the whole repo.
+#
+#   [1] Kobayashi S, Boggon TJ, Dayaram T, et al. "EGFR mutation and resistance
+#       of non-small-cell lung cancer to gefitinib." N Engl J Med
+#       352(8):786-92, 2005.  doi:10.1056/NEJMoa044238   PMID 15728811
+#       "a second point mutation, resulting in threonine-to-methionine amino
+#        acid change at position 790 of EGFR. Structural modeling and
+#        biochemical studies showed that this second mutation led to gefitinib
+#        resistance."
+#
+#   [2] Pao W, Miller VA, Politi KA, et al. "Acquired resistance of lung
+#       adenocarcinomas to gefitinib or erlotinib is associated with a second
+#       mutation in the EGFR kinase domain." PLoS Med 2(3):e73, 2005.
+#       doi:10.1371/journal.pmed.0020073   PMID 15737014   PMC549606
+#       "the T790M mutation confers resistance to EGFR mutants usually
+#        sensitive to either gefitinib or erlotinib."
+#       This is the citation for the ERLOTINIB row specifically: [1] is a
+#       gefitinib case report and does not establish the erlotinib claim.
+#
+#   [3] Cross DAE, Ashton SE, Ghiorghiu S, et al. "AZD9291, an irreversible
+#       EGFR TKI, overcomes T790M-mediated resistance to EGFR inhibitors in
+#       lung cancer." Cancer Discov 4(9):1046-61, 2014.
+#       doi:10.1158/2159-8290.CD-14-0337   PMID 24893891   PMC4315625
+#       "a novel oral, potent, and selective third-generation irreversible
+#        inhibitor of both EGFRm(+) sensitizing and T790M resistance mutants".
+#       AZD9291 is osimertinib. This is why T790M is expected to HOLD UP
+#       against osimertinib while breaking the first-generation drugs - the
+#       one case in this table where the same substitution has opposite
+#       outcomes against different drugs, which is the behaviour the whole
+#       per-drug scoring exists to reproduce.
+#
+#   [4] Thress KS, Paweletz CP, Felip E, et al. "Acquired EGFR C797S mutation
+#       mediates resistance to AZD9291 in non-small cell lung cancer harboring
+#       EGFR T790M." Nat Med 21(6):560-2, 2015.
+#       doi:10.1038/nm.3854   PMID 25939061   PMC4771182
+#       "expression of this mutant EGFR construct in a cell line rendered it
+#        resistant to AZD9291... six cases acquired the C797S mutation."
 EXPECTED = {
-    ("T790M", "erlotinib"):   "weakened",
-    ("T790M", "gefitinib"):   "weakened",
-    ("T790M", "osimertinib"): "holds_up",
-    ("C797S", "osimertinib"): "weakened",
+    ("T790M", "erlotinib"):   "weakened",     # [2]
+    ("T790M", "gefitinib"):   "weakened",     # [1], [2]
+    ("T790M", "osimertinib"): "holds_up",     # [3]
+    ("C797S", "osimertinib"): "weakened",     # [4]
 }
 
 t = TARGETS["EGFR"]

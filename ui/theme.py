@@ -110,6 +110,23 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer {{
 }}
 .tr-foot {{ font-size: 0.78rem; color: {MUTED}; margin-top: 0.3rem; }}
 
+/* The scope statement under the ranked list. Given a left rule and a small
+   label rather than set as one more grey footnote: it is the sentence that
+   tells a reader how to read an ABSENT row, and a footnote is exactly what
+   gets skipped. Not red, because it is not an error - it is the boundary of
+   what the method can see. */
+.tr-scope {{
+    font-size: 0.72rem; line-height: 1.45; color: #44403c;
+    border-left: 2px solid #b8b2a7; padding: 0.3rem 0 0.3rem 0.55rem;
+    margin: 0.45rem 0 0.2rem;
+}}
+.tr-scope-h {{
+    display: block; font-weight: 600; letter-spacing: 0.04em;
+    text-transform: uppercase; font-size: 0.62rem; color: {MUTED};
+    margin-bottom: 0.1rem;
+}}
+.tr-lim {{ margin-top: 0.25rem; }}
+
 /* --- the funnel, inside the dark bar --- */
 .fn {{
     display: flex; align-items: center; gap: 0.75rem;

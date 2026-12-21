@@ -3,6 +3,7 @@
 # Run from the project root:  python scripts/check_page.py
 
 import csv
+import html
 import io
 import os
 import re
@@ -56,7 +57,28 @@ if report(at, "after Scan"):
     for expect in ["flagged for testing", "DISCOUNTED"]:
         print(f"   bar contains '{expect}': {expect in body}")
     print(f"   no matrix markup left: {'mx-t' not in body and 'VERDICT' not in body}")
-    print(f"   limitation stated: {'does not check ' in body}")
+
+    # These assert that the text the SERVICE composed reaches the page, not
+    # that some string resembling a caveat appears somewhere in it. The old
+    # check tested `'does not check ' in body`, which passed because
+    # ui/heatmap.caption() appended a hardcoded sentence of its own and used
+    # the real limitation only as a truthiness flag. So the service's text was
+    # never displayed, the two drifted apart, and the check still passed.
+    # Matching the actual strings is what makes that failure visible.
+    # Compare against the ESCAPED text: the renderers run html.escape(), which
+    # turns "protein's" into "protein&#x27;s", so a raw comparison fails on any
+    # sentence containing an apostrophe even when it rendered perfectly.
+    scope = html.escape(r["scope"])
+    limitation = html.escape(r["limitation"])
+    print(f"   SCOPE statement rendered: {scope in body}")
+    print(f"   limitation rendered verbatim: {limitation in body}")
+    print(f"   scope says absence is not safety: "
+          f"{'Absence from this list is not evidence of safety' in body}")
+    # The catalytic count is per-target now, so the old hardcoded "four
+    # catalytic residues" would be wrong for a kinase whose beta-3 motif does
+    # not match (MEK1 gets three) and for anything that is not a kinase (zero).
+    print(f"   limitation does not hardcode a count: "
+          f"{'four catalytic' not in body.lower()}")
 
 print("\n3. the ranking is this drug's own, and strictly ordered")
 r = at.session_state["result"]
