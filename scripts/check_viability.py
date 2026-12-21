@@ -13,7 +13,8 @@ import sys
 sys.path.insert(0, os.getcwd())
 
 from analysis import service, viability
-from analysis.structure import fetch_sequence
+from analysis.structure import fetch_sequence, load_complex
+from analysis.targets import TARGETS
 
 TARGET = "EGFR"
 seq = fetch_sequence("P00533")
@@ -22,14 +23,26 @@ print("=" * 72)
 print("Does the catalytic filter hit what it claims, and only that?")
 print("=" * 72)
 
-print("\n1. The curated list names the residues it says it does\n")
-for pos in viability.essential_positions(TARGET):
-    factor, note = viability.factor(TARGET, pos)
+# The list is now DETECTED from the sequence and structures rather than read
+# from a per-target table (analysis/motifs.py). resolve() is how the app gets
+# it, so it is what this script tests. scripts/check_motifs.py tests the
+# detection itself against fifteen kinases.
+_complexes = [load_complex(d["pdb"], d["ligand"], seq)
+              for d in TARGETS[TARGET]["drugs"].values()]
+_resolved = viability.resolve(TARGET, seq, _complexes)
+ESSENTIAL = _resolved["essential"]
+
+print("\n1. The list names the residues it says it does\n")
+print(f"   source: {_resolved['source']}")
+print(f"   curated: {viability.curated_positions(TARGET)}   "
+      f"resolved: {sorted(ESSENTIAL)}\n")
+for pos in sorted(ESSENTIAL):
+    factor, note = viability.factor(ESSENTIAL, pos)
     print(f"   {seq[pos - 1]}{pos}  factor {factor}  {note}")
 
 print("\n2. An ordinary pocket residue is untouched\n")
 for pos in (790, 797, 718, 719):
-    factor, note = viability.factor(TARGET, pos)
+    factor, note = viability.factor(ESSENTIAL, pos)
     ok = "ok" if factor == 1.0 and note is None else "UNEXPECTED"
     print(f"   {seq[pos - 1]}{pos}  factor {factor}  note {note}  {ok}")
 print("\n   G719 matters most here. It is conserved and catalytically")
