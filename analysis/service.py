@@ -99,6 +99,14 @@ def _matrix_for(target, names, cutoff):
     cds = _coding_sequence(target)
     complexes = {n: _complex(target, n) for n in names}
 
+    # Which positions are catalytically essential, detected from this protein's
+    # own sequence and structures rather than looked up in a per-target table.
+    # Done once here, where the sequence and every loaded complex are already
+    # in hand: the alpha-C glutamate needs the structures, and polling all of
+    # them is what makes it robust to an alpha-C-out crystal.
+    v = viability.resolve(target, seq, [cx for cx, _ in complexes.values()])
+    essential = v["essential"]
+
     def reach_for(pos, ref, alt):
         # the gene must agree with the structure before we read a codon here
         if pos > len(seq) or seq[pos - 1] != ref:
@@ -115,7 +123,7 @@ def _matrix_for(target, names, cutoff):
         # Multiplied into `factor`, which is what scoring.py reads, but the two
         # inputs are kept alongside it so the UI can say why a row sank and the
         # CSV can carry each number separately.
-        v_factor, v_note = viability.factor(target, pos)
+        v_factor, v_note = viability.factor(essential, pos)
         return {**reach,
                 "codon_factor": reach["factor"],
                 "viability_factor": v_factor,
@@ -123,6 +131,10 @@ def _matrix_for(target, names, cutoff):
                 "factor": round(reach["factor"] * v_factor, 4)}
 
     out = scan_matrix(complexes, reach_for, cutoff)
+    # How the catalytic list was arrived at, carried alongside the scan so the
+    # ranking can state its provenance instead of presenting the filter as a
+    # fact with no source.
+    out["viability"] = v
     _matrices[key] = out
     return out
 
@@ -164,6 +176,45 @@ def risk_grid(target, drug, cutoff=4.0, aa_order=None):
             "reach": reach,
             "drug": drug,
             "contacts": sorted(contact_map(_complex(target, drug)[0], cutoff))}
+
+
+def scores(target, drug, cutoff=4.0):
+    """Every scored substitution for one drug, flagged or not.
+
+    triage() returns only what crosses the flagged threshold, which is right
+    for the screen but wrong for measurement: judging the ranking against
+    experimental data needs the ones we scored LOW as well, otherwise the
+    comparison only ever sees our own hits. Benchmarking reads this.
+
+    Returns a flat list of dicts: position, from, to, name, risk,
+    reachability, and the evidence fields, with no threshold applied.
+    """
+    _check_drug(target, drug)
+    out = _matrix_for(target, [drug], cutoff)
+
+    rows = []
+    for m in out["mutations"]:
+        cell = m["by_drug"].get(drug) or {}
+        if cell.get("risk") is None:
+            continue
+        ev = cell.get("evidence") or {}
+        contact = ev.get("contact") or {}
+        rows.append({
+            "name": m["name"],
+            "position": m["position"],
+            "from": m["from"],
+            "to": m["to"],
+            "risk": cell["risk"],
+            "label": cell.get("label"),
+            "disruption": cell.get("disruption"),
+            "reachability": m["reachability"],
+            "distance": contact.get("distance"),
+            "contact_part": contact.get("part"),
+            "contact_atoms": contact.get("atoms"),
+        })
+    rows.sort(key=lambda r: (-r["risk"], r["position"], r["to"]))
+    return {"target": target, "drug": drug,
+            "positions": out["positions"], "scored": rows}
 
 
 def triage(target, drug, cutoff=4.0, limit=None):
@@ -243,6 +294,9 @@ def triage(target, drug, cutoff=4.0, limit=None):
             "contact_part": contact["part"],
             "contact_atoms": contact["atoms"],
             "in_contact": contact["in_contact"],
+            "buried_area": contact.get("buried_area"),
+            "rsa_holo": contact.get("rsa_holo"),
+            "exposure_factor": contact.get("exposure_factor"),
             "volume_change": sub.get("volume_change"),
             "covalent_hit": ev["anchor"]["direct_hit"],
         })
@@ -269,8 +323,13 @@ def triage(target, drug, cutoff=4.0, limit=None):
         "discounted": {
             "count": len(discounted),
             "positions": discounted_positions,
-            "notes": {p: viability.factor(target, p)[1]
+            "notes": {p: viability.factor(out["viability"]["essential"], p)[1]
                       for p in discounted_positions},
+            # How the catalytic list was arrived at: detected from this
+            # protein's sequence, curated, or both agreeing. Shown rather than
+            # assumed, because "we filtered these out" is a claim and a reader
+            # is entitled to know where it came from.
+            "source": out["viability"]["source"],
         },
         "note": "Ranked by predicted loss of drug grip, discounted by how many "
                 "DNA base changes the substitution needs and whether the mutant "
@@ -303,6 +362,11 @@ EXPORT_COLUMNS = [
     "rank", "mutation", "position", "ref", "alt", "risk", "label",
     "codon", "codon_changes", "codon_factor", "viability_factor",
     "viability_note", "distance_A", "contact_part", "contact_atoms",
+    # measured interface geometry (analysis/burial.py). buried_area_A2 is the
+    # surface the drug covers; rsa_holo is how much of the residue still faces
+    # solvent with the drug bound. contact_atoms is the superseded proxy for
+    # the first of these and is carried only so old exports stay comparable.
+    "buried_area_A2", "rsa_holo", "exposure_factor",
     "disruption", "volume_change_A3", "covalent_hit", "reason",
 ]
 
@@ -333,6 +397,9 @@ def export_rows(result):
             "distance_A": r["distance"],
             "contact_part": r["contact_part"] or "",
             "contact_atoms": r["contact_atoms"],
+            "buried_area_A2": r["buried_area"],
+            "rsa_holo": r["rsa_holo"],
+            "exposure_factor": r["exposure_factor"],
             "disruption": r["disruption"],
             "volume_change_A3": r["volume_change"],
             "covalent_hit": r["covalent_hit"],
