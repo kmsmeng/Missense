@@ -8,6 +8,48 @@ Format: date — what changed — measured effect — reference.
 
 ---
 
+## 2026-12-21 — Distance baseline added to the benchmark *(no score change)*
+
+The benchmark had been comparing each new version of the score against the
+previous version of the score. It never asked whether the score beats the
+simplest possible alternative: **how close is the residue to the drug?** A
+ruler, with no chemistry and nothing to tune.
+
+`analysis/benchmark.py` now reports two baselines before our own numbers —
+`distance` and the `atoms` count retired in EXP-005 — plus a one-line verdict.
+
+**The result is negative:**
+
+```
+  population              n  distance   atoms  |  property  disruption    risk
+  all                    40    +0.111  +0.078  |    +0.066      +0.144  +0.053
+  reachable (1 nt)       34    +0.171  +0.202  |    -0.068      +0.000  -0.040
+```
+
+On the reachable row — the only variants DNA can actually produce in one step,
+so the only ones a patient can present — **both baselines beat everything we
+built.** Distance +0.171 and the retired atom count +0.202, against disruption
++0.000 and risk −0.040.
+
+Stated carefully: at n = 34 nothing here is significant, distance included. The
+honest wording is *no measure tested shows a reliable relationship with the
+experiment, and the simplest baseline does at least as well as the elaborate
+score.*
+
+**Why six experiments missed it.** Each asked "is this better than what we had?"
+and several times it was — EXP-005 moved disruption +0.128 → +0.144 and raised
+flagged precision 0.70 → 0.80. None asked "is this better than nothing?" A
+benchmark that only compares you to your previous self reports progress forever.
+
+**Not overturned:** pocket selection (75% vs 58%), catalytic-residue detection
+(EXP-004, checked against 15 kinases, not against this benchmark), and the ABL1
+scope finding (EXP-006). Separate claims, separate evidence.
+
+**No constant was changed in response.** Tuning until the comparison looks
+better is the exact failure this baseline exists to catch.
+
+→ `experiments/EXP-007-distance-baseline.md`
+
 ## 2026-12-21 — Scope statement shown in the app *(no score change)*
 
 EXP-006 established that APOLLO only sees mutations that contact the drug. That
@@ -287,5 +329,6 @@ Carried forward so they are not rediscovered. See `METHODS.md` for detail.
 | 8 Å hard cutoff | `scoring.py` | Most strong measured hits fall outside the pocket entirely. |
 | Thresholds 0.15 / 0.30 uncalibrated | `scoring.py` | Hand-set; correspond to no measured probability. |
 | 4.0 Å contact cutoff may be too tight | `contacts.py` | T790 is not in osimertinib's contact set, so T790I scores as out-of-pocket. |
+| **Score not shown to beat distance alone** | the whole score | **Inside the pocket, our ranking is not demonstrably better than sorting by proximity** (reachable row, n = 34). Pocket *selection* still has signal. Any future change must beat both baselines, now enforced by the benchmark report. EXP-007. |
 | **No conformational term** | the whole method | **The principal limitation.** 15 of 21 clinical imatinib-resistance mutations lie 9–17 Å from the drug and act by shifting the DFG-out/DFG-in equilibrium. Unscoreable by a contact model at any cutoff. EXP-006. |
 | ~~Tool presents itself as general in the UI~~ | ~~`triage.py`~~ | **Resolved 2026-12-21** — scope statement now shown under the ranked list. `README.md` (the project root one, not `docs/`) still describes the tool in general terms. |

@@ -104,6 +104,28 @@ under-scored by this one. Read the in-pocket figure (4 of 13) for how the
 score models (steric gatekeeper, covalent anchor). One target hid the boundary;
 two revealed it. See `METHODS.md` §3a.
 
+## The baseline, and what it says
+
+Every score here is compared against the simplest alternative: **how close is
+the residue to the drug?** A ruler. If four multiplied factors cannot beat a
+ruler, they are not earning their complexity.
+
+```
+  population              n  distance   atoms  |  property  disruption    risk
+  all                    40    +0.111  +0.078  |    +0.066      +0.144  +0.053
+  reachable (1 nt)       34    +0.171  +0.202  |    -0.068      +0.000  -0.040
+```
+
+On the reachable row — the variants DNA can actually produce in one step — **the
+baselines beat everything we built.** At n = 34 nothing is significant, distance
+included, so the honest reading is: *nothing tested shows a reliable
+relationship with the experiment, and the simplest baseline does at least as
+well as the elaborate score.*
+
+This does not touch pocket selection (75% vs 58%), the catalytic detection, or
+the ABL1 scope result — separate claims on separate evidence. See
+`experiments/EXP-007`.
+
 ## Validation policy
 
 The benchmark is a **regression guard, not an objective function.** It may veto

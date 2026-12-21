@@ -146,6 +146,24 @@ def evaluate(target="EGFR", drug="osimertinib", cutoff=4.0, reference=None):
             "population": label,
             "n": len(rows),
             "measured_resistant": sum(1 for r in rows if r["resistant"]),
+            # THE BASELINES COME FIRST, deliberately.
+            #
+            # "Our score agrees with the experiment better than the previous
+            # version of our score" is not evidence that the score works. The
+            # question is whether it beats the dumbest thing that could
+            # possibly work. Here that is: how close is the residue to the
+            # drug? A ruler, no chemistry, no weights, nothing to tune.
+            #
+            # Negated because closer means more dangerous, and the
+            # correlation is computed against enrichment, where higher means
+            # more resistant.
+            "spearman_distance": spearman([-r["distance"] for r in rows], enr),
+            # The superseded atom count (EXP-005), kept as a second baseline.
+            # It was replaced for good structural reasons, so if it still
+            # tracks the experiment better than what replaced it, that is
+            # worth seeing rather than burying.
+            "spearman_atoms": spearman([r["contact_atoms"] for r in rows], enr),
+            # ...then the things we actually built.
             "spearman_property": spearman([r["property_change"] for r in rows], enr),
             "spearman_disruption": spearman([r["disruption"] for r in rows], enr),
             "spearman_risk": spearman([r["risk"] for r in rows], enr),
@@ -203,18 +221,43 @@ def format_report(m):
     w(f"base rate of resistance       {m['base_rate_in_pocket']} "
       f"(n={m['base_rate_n']}, all measured variants at pocket positions)")
     w("")
-    w("RANK CORRELATION with measured enrichment (Spearman)")
-    w(f"  {'population':<20}{'n':>5}{'property':>11}{'disruption':>13}{'risk':>8}")
+    w("DOES THE SCORE AGREE WITH THE EXPERIMENT? (Spearman rank correlation:")
+    w("+1 = same order, 0 = no relation, -1 = opposite order)")
+    w("")
+    w("  The two BASELINES are listed first on purpose. `distance` is just")
+    w("  how close the residue sits to the drug - a ruler, no chemistry and")
+    w("  nothing to tune. `atoms` is the heavy-atom count this project")
+    w("  retired in EXP-005. Anything we built has to beat both, or it is")
+    w("  not earning its complexity.")
+    w("")
+    w(f"  {'population':<20}{'n':>5}"
+      f"{'distance':>10}{'atoms':>8}  |"
+      f"{'property':>10}{'disruption':>12}{'risk':>8}")
     for p in m["populations"]:
         if not p["n"]:
             continue
         w(f"  {p['population']:<20}{p['n']:>5}"
-          f"{_num(p['spearman_property']):>11}"
-          f"{_num(p['spearman_disruption']):>13}"
+          f"{_num(p['spearman_distance']):>10}"
+          f"{_num(p['spearman_atoms']):>8}  |"
+          f"{_num(p['spearman_property']):>10}"
+          f"{_num(p['spearman_disruption']):>12}"
           f"{_num(p['spearman_risk']):>8}")
     w("")
     w("  `risk` is only interpretable on the reachable row: the library is")
     w("  synthetic, so it contains variants the genetic code cannot reach.")
+    w("")
+    # Spelled out rather than left for a reader to work out from the numbers,
+    # because this is the comparison that decides whether the method has
+    # earned anything, and it currently does not come out in our favour.
+    for p in m["populations"]:
+        if not p["n"] or p["population"].startswith("all"):
+            continue
+        baseline = max(p["spearman_distance"], p["spearman_atoms"])
+        ours = max(p["spearman_disruption"], p["spearman_risk"])
+        verdict = ("BEATS both baselines" if ours > baseline
+                   else "DOES NOT BEAT the baselines")
+        w(f"  VERDICT on '{p['population']}' (n={p['n']}): our score {verdict}")
+        w(f"    best baseline {_num(baseline)}  vs  our best {_num(ours)}")
     w("")
     w(f"FLAGGED SET   {m['flagged_confirmed']}/{m['flagged_n']} confirmed "
       f"= {m['flagged_precision']} precision (base rate {m['base_rate_in_pocket']})")
