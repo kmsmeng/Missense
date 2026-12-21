@@ -29,15 +29,7 @@ ALERT_BG = "#42221c"
 ALERT_LINE = "#7a3b2c"   # the chip barely separates from INK, so it needs an edge
 ALERT_FG = "#ffc4b5"
 
-# label colours: holds up / uncertain / likely weakened
-BADGE = {
-    "holds_up":   ("#d8ece5", "#1d6b5c"),
-    "uncertain":  ("#efe6d2", "#7a6230"),
-    "weakened":   ("#f7ddd0", "#9c4a23"),
-    "unknown":    ("#ececec", "#5f5f5f"),
-}
-
-# --- the matrix cells ---
+# --- verdict colours ---
 # Status colours, so they are reserved and never reused as a series colour.
 # Each ships with a glyph (see CELL_KEY), because a cell must never depend on
 # colour alone. Text contrast checked against each background.
@@ -143,44 +135,53 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer {{
 @media (max-width: 1340px) {{ .tr-bar .ctx {{ display: none; }} }}
 @media (max-width: 1150px) {{ .fn-l {{ display: none; }} }}
 
-/* --- the mutation x drug matrix --- */
+/* --- the ranked mutation list ---
+   A scrolling body with a pinned footer. The .mx- names are about that shape,
+   not about the matrix this panel used to hold. */
 .mx {{ display: flex; flex-direction: column; height: 100%; min-height: 0; }}
 .mx-scroll {{ flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }}
-.mx-t {{ width: 100%; border-collapse: separate; border-spacing: 0 3px; }}
-.mx-t thead th {{
-    position: sticky; top: 0; z-index: 2; background: {CARD};
-    font-size: 0.64rem; font-weight: 700; letter-spacing: 0.07em;
-    color: {MUTED}; text-transform: uppercase;
-    padding: 0 0.2rem 0.3rem; text-align: center;
-}}
-.mx-t thead th.l {{ text-align: left; }}
-.mx-t td {{ padding: 0.22rem 0.2rem; }}
-.mx-t td.m {{ font-weight: 650; font-size: 0.84rem; color: {TEXT}; white-space: nowrap; }}
-.mx-t td.r {{ text-align: center; }}
-.mx-t td.c {{
-    text-align: center; font-size: 0.86rem; font-weight: 700;
-    border-radius: 5px; width: 2.1rem; cursor: default;
-}}
-.chip {{
-    border-radius: 999px; padding: 0.08rem 0.4rem;
-    font-size: 0.66rem; font-weight: 600; white-space: nowrap;
-}}
 .mx-more {{ font-size: 0.72rem; color: {MUTED}; padding: 0.4rem 0 0.1rem; }}
 .mx-foot {{ flex: 0 0 auto; border-top: 1px solid {LINE}; margin-top: 0.4rem; padding-top: 0.45rem; }}
-.v-row {{ display: flex; align-items: center; gap: 0.3rem; }}
-.v-label {{
-    font-size: 0.64rem; font-weight: 700; letter-spacing: 0.07em;
-    color: {MUTED}; margin-right: auto;
-}}
-.v-cell {{
-    text-align: center; border-radius: 6px; background: #f2f0ec;
-    padding: 0.18rem 0.4rem; min-width: 2.6rem;
-}}
-.v-rank {{ font-size: 0.8rem; font-weight: 700; color: {TEXT}; }}
-.v-sub {{ font-size: 0.6rem; color: {MUTED}; }}
-.mx-key {{ margin-top: 0.4rem; font-size: 0.68rem; color: {MUTED};
+.mx-key {{ font-size: 0.68rem; color: {MUTED};
            display: flex; gap: 0.7rem; flex-wrap: wrap; }}
 .mx-key .g {{ font-weight: 700; margin-right: 0.2rem; color: {TEXT}; }}
+
+/* one ranked substitution: verdict line, then the measured reason */
+.rk-row {{ padding: 0.4rem 0 0.42rem; border-bottom: 1px solid {LINE}; }}
+.rk-row:last-of-type {{ border-bottom: none; }}
+.rk-top {{ display: flex; align-items: center; gap: 0.42rem; }}
+.rk-n {{
+    font-size: 0.68rem; color: {MUTED}; font-variant-numeric: tabular-nums;
+    min-width: 1.3rem; text-align: right; flex: 0 0 auto;
+}}
+.rk-m {{
+    font-weight: 650; font-size: 0.88rem; color: {TEXT};
+    white-space: nowrap; flex: 0 0 auto;
+}}
+.rk-v {{
+    margin-left: auto; border-radius: 5px; padding: 0.1rem 0.42rem;
+    font-size: 0.68rem; font-weight: 600; white-space: nowrap; flex: 0 0 auto;
+}}
+.rk-v .g {{ font-weight: 700; margin-right: 0.26rem; }}
+.rk-why {{
+    font-size: 0.74rem; color: #5b6570; line-height: 1.4;
+    padding-left: 1.72rem; margin-top: 0.12rem;
+}}
+.rk-empty {{ font-size: 0.82rem; color: {MUTED}; padding: 0.6rem 0; }}
+.chip {{
+    border-radius: 999px; padding: 0.08rem 0.4rem;
+    font-size: 0.66rem; font-weight: 600; white-space: nowrap; flex: 0 0 auto;
+}}
+
+/* AlphaMissense context: shown beside the selected residue, never scored */
+.am {{ display: flex; flex-direction: column; gap: 0.1rem; margin-top: 0.3rem; }}
+.am-h {{
+    font-size: 0.64rem; font-weight: 700; letter-spacing: 0.07em;
+    text-transform: uppercase; color: {MUTED};
+}}
+.am-v {{ font-size: 0.82rem; font-weight: 650; color: {TEXT}; }}
+.am-x {{ font-size: 0.72rem; color: {MUTED}; line-height: 1.35; }}
+.am-c {{ font-style: italic; opacity: 0.85; }}
 
 /* controls */
 .stButton > button {{ border-radius: 9px; font-weight: 600; }}
@@ -206,32 +207,6 @@ def step(number, title):
                 unsafe_allow_html=True)
 
 
-def badge(label_key, text):
-    bg, fg = BADGE.get(label_key, BADGE["unknown"])
-    return (f'<span class="tr-badge" style="background:{bg};color:{fg}">'
-            f'{html.escape(text)}</span>')
-
-
-def drug_card(entry):
-    """One ranked candidate, as the mockup draws it."""
-    score = entry.get("score")
-    meta = ""
-    if score is not None:
-        c = entry["contact"]
-        where = (f"{c['distance']} A, touching" if c["in_contact"]
-                 else f"{c['distance']} A, not touching")
-        meta = f"{entry['pdb']} &middot; residue {where}"
-
-    return (
-        f'<div class="tr-card"><div class="top">'
-        f'<span class="title">{entry["order"]}. {html.escape(entry["drug"].title())}</span>'
-        f'{badge(entry["label"], entry["label_text"])}'
-        f'</div>'
-        f'<div class="why">{html.escape(entry["explanation"])}</div>'
-        f'<div class="meta">{meta}</div></div>'
-    )
-
-
 # ---------------------------------------------------------------------------
 # One-screen layout
 # ---------------------------------------------------------------------------
@@ -240,8 +215,8 @@ def drug_card(entry):
 #
 #     +--- bar: name, funnel numbers, risk alert -------+
 #     | setup   |                     |                 |
-#     |---------|      structure      |     matrix      |   main row
-#     | scatter |       (hero)        |   + verdict     |
+#     |---------|      structure      |  ranked list    |   main row
+#     | scatter |       (hero)        |  for one drug   |
 #     +---------+---------------------+-----------------+
 #     |              pocket-wide risk heatmap           |   bottom strip
 #     +-------------------------------------------------+
@@ -296,7 +271,7 @@ FIT_CSS = """
     .st-key-panel-setup     { height: var(--tr-setup); }
     .st-key-panel-scatter   { height: var(--tr-scatter); }
     .st-key-panel-structure,
-    .st-key-panel-matrix    { height: var(--tr-main); }
+    .st-key-panel-ranking    { height: var(--tr-main); }
     .st-key-panel-strip     { height: var(--tr-strip); }
 
     [class*="st-key-panel-"] {
@@ -319,7 +294,7 @@ FIT_CSS = """
        and adds a few pixels under itself, enough to force a scrollbar */
     .st-key-panel-structure iframe { height: 100% !important; display: block; }
 
-    /* The matrix lays out its own scrolling body and pinned verdict strip,
+    /* The ranked list lays out its own scrolling body and pinned footer,
        so the card gives it the full height and gets out of the way.
        Every link from the card down to .mx has to be a flex item allowed to
        shrink (min-height: 0), or the table grows to its natural height and
@@ -328,9 +303,9 @@ FIT_CSS = """
        Streamlit nests markdown four wrappers deep and one of them is an
        unnamed emotion class, so rather than listing them (and breaking on
        the next upgrade) this matches every div in the card that contains
-       the matrix. */
-    .st-key-panel-matrix { overflow-y: hidden; }
-    .st-key-panel-matrix div:has(.mx), .st-key-panel-matrix .mx {
+       the list. */
+    .st-key-panel-ranking { overflow-y: hidden; }
+    .st-key-panel-ranking div:has(.mx), .st-key-panel-ranking .mx {
         flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
     }
 }

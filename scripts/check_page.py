@@ -1,13 +1,17 @@
-# Step 7a check: the page runs, the scan works, and errors surface cleanly.
+# Check: the page runs, the scan works, and errors surface cleanly.
 # Uses Streamlit's own headless test runner, so no browser is needed.
 # Run from the project root:  python scripts/check_page.py
 
-import os, re, sys
+import csv
+import io
+import os
+import re
+import sys
 sys.path.insert(0, os.getcwd())
 
 from streamlit.testing.v1 import AppTest
 
-TIMEOUT = 240   # the first run downloads and parses three structures
+TIMEOUT = 240   # the first run downloads and parses the structure
 
 
 def fresh():
@@ -26,67 +30,99 @@ def report(at, label):
     return True
 
 
+def scan_with(drug):
+    """A fresh page with one drug chosen and the pocket scanned."""
+    at = fresh()
+    at.selectbox[1].set_value(drug).run()
+    at.button[0].click().run()
+    return at
+
+
 print("1. page loads")
 at = fresh()
 report(at, "initial render")
-print(f"   widgets: {len(at.selectbox)} selectbox, {len(at.button)} button, "
-      f"{len(at.pills)} pills")
-print(f"   info shown: {[i.value[:40] for i in at.info]}")
+print(f"   widgets: {len(at.selectbox)} selectbox, {len(at.button)} button")
+print(f"   no multi-select left over: {len(at.pills) == 0}")
+print(f"   info shown: {[i.value[:44] for i in at.info]}")
 
-print("\n2. scan the pocket against all three candidates")
+print("\n2. scan one drug's pocket")
 at.button[0].click().run()
 if report(at, "after Scan"):
     body = " ".join(m.value for m in at.markdown)
-    for expect in ["T790M", "C797S", "PROGRAM RISK", "VERDICT", "flagged for testing"]:
-        print(f"   contains '{expect}': {expect in body}")
-    print(f"   matrix rendered: {'mx-t' in body}")
-    print(f"   limitation stated: {'mutant protein still works' in body}")
+    r = at.session_state["result"]
+    print(f"   drug scanned: {r['drug']}")
+    print(f"   ranked rows rendered: {body.count('rk-row')}")
+    print(f"   matches the result: {body.count('rk-row') == len(r['ranked'])}")
+    for expect in ["flagged for testing", "DISCOUNTED"]:
+        print(f"   bar contains '{expect}': {expect in body}")
+    print(f"   no matrix markup left: {'mx-t' not in body and 'VERDICT' not in body}")
+    print(f"   limitation stated: {'does not check ' in body}")
 
-print("\n3. the matrix says opposite things about the same mutation")
-# The claim the whole tool rests on: resistance belongs to a mutation PAIRED
-# WITH A DRUG. If these ever agree across drugs, the premise has broken.
+print("\n3. the ranking is this drug's own, and strictly ordered")
 r = at.session_state["result"]
-EXPECT = {"T790M": {"gefitinib": "broken", "osimertinib": "holds"},
-          "C797S": {"osimertinib": "broken"}}
-for name, expect in EXPECT.items():
-    m = next((x for x in r["mutations"] if x["name"] == name), None)
-    if m is None:
-        print(f"   {name}: MISSING from the result")
-        continue
-    for drug, want in expect.items():
-        got = m["by_drug"][drug]["label"]
-        print(f"   {name} vs {drug:<12} {got:<9} "
-              f"{'ok' if got == want else 'MISS, wanted ' + want}")
+risks = [x["risk"] for x in r["ranked"]]
+print(f"   first three: {[x['name'] for x in r['ranked'][:3]]}")
+print(f"   sorted worst first: {risks == sorted(risks, reverse=True)}")
+print(f"   every row has a glyph: {all(x['glyph'] for x in r['ranked'])}")
+print(f"   every row has a reason: {all(x['reason'] for x in r['ranked'])}")
+print(f"   every row is flagged: "
+      f"{all(x['label'] in ('broken', 'weakened') for x in r['ranked'])}")
 
-print("\n4. unticking every candidate is an error, not a crash")
-at = fresh()
-at.pills[0].set_value([]).run()
-at.button[0].click().run()
-if not at.exception:
-    print(f"   error shown: {[e.value for e in at.error]}")
-else:
-    print("   EXCEPTION:", [e.value for e in at.exception])
+print("\n4. the same mutation, opposite verdicts for different drugs")
+# The claim the whole tool rests on: resistance belongs to a mutation PAIRED
+# WITH A DRUG. T790M kills gefitinib and spares osimertinib, which was designed
+# to bind past it. If these ever agree, the premise has broken.
+for drug, want in (("gefitinib", True), ("osimertinib", False)):
+    rr = scan_with(drug).session_state["result"]
+    hit = next((x for x in rr["ranked"] if x["name"] == "T790M"), None)
+    got = hit is not None
+    print(f"   T790M flagged for {drug:<12} {str(got):<5} "
+          f"{'ok' if got == want else 'MISS, wanted ' + str(want)}"
+          + (f"  (rank {hit['rank']}, risk {hit['risk']})" if hit else ""))
 
-print("\n5. scanning one candidate alone works")
-# With a single drug there is no cross-drug reading, so program risk must be
-# empty rather than 'every candidate breaks' on a sample of one.
-at = fresh()
-at.pills[0].set_value(["osimertinib"]).run()
-at.button[0].click().run()
-if report(at, "after single-drug scan"):
-    r1 = at.session_state["result"]
-    print(f"   drugs scanned: {r1['drugs']}")
-    print(f"   program risk empty with one drug: {r1['program_risk'] == []}")
+print("\n5. the covalent case, and what the viability filter removed")
+at_o = scan_with("osimertinib")
+ro = at_o.session_state["result"]
+top6 = [x["name"] for x in ro["ranked"][:6]]
+print(f"   osimertinib top 6: {top6}")
+print(f"   all at the bonded cysteine 797: {all(x.startswith('C797') for x in top6)}")
+print(f"   C797S present: {any(x['name'] == 'C797S' for x in ro['ranked'])}")
+d = ro["discounted"]
+print(f"   discounted {d['count']} substitutions at {d['positions']}")
+print(f"   none of them ranked: "
+      f"{not any(x['position'] in d['positions'] for x in ro['ranked'])}")
+print(f"   each carries a reason: {all(d['notes'].values())}")
+
+print("\n6. the CSV a lab takes away")
+btn = at_o.download_button
+print(f"   download button present: {len(btn) == 1}")
+if btn:
+    import analysis.service as service
+    rows = service.export_rows(ro)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=service.EXPORT_COLUMNS)
+    w.writeheader()
+    w.writerows(rows)
+    parsed = list(csv.DictReader(io.StringIO(buf.getvalue())))
+    print(f"   rows: {len(parsed)} (ranked: {len(ro['ranked'])})")
+    print(f"   round-trips: {len(parsed) == len(ro['ranked'])}")
+    print(f"   columns: {len(parsed[0]) if parsed else 0}")
+    print(f"   no column empty-named: {all(parsed[0].keys())}")
+    print(f"   filename: {service.export_filename(ro)}")
+
+print("\n7. AlphaMissense is shown as context and never as a score")
+body_o = " ".join(m.value for m in at_o.markdown)
+print(f"   context panel rendered: {'AlphaMissense' in body_o}")
+print(f"   caveat travels with it: {'not drug binding' in body_o}")
+import analysis.scoring as scoring
+src = io.open("analysis/scoring.py", encoding="utf-8").read()
+print(f"   scoring.py does not import tolerance: {'tolerance' not in src.split('\"\"\"')[2]}")
 
 # The one-screen layout is CSS, so this cannot prove it looks right (that
 # needs a browser). What it CAN prove is that the hooks the CSS depends on
 # are present. If any goes missing, the layout silently falls back to
 # scrolling the whole page instead of raising an error.
-#   - the five panels, found by their st.container keys (CSS: .st-key-panel-*)
-#   - the style block itself, injected with st.html
-#   - no angle bracket inside the CSS: Streamlit's sanitiser drops the whole
-#     style block if its text looks like it contains a tag, without a word
-print("\n6. one-screen layout hooks")
+print("\n8. one-screen layout hooks")
 at = fresh()
 at.button[0].click().run()
 if report(at, "after Scan"):
@@ -101,7 +137,7 @@ if report(at, "after Scan"):
                 walk(c)
 
     walk(at._tree)
-    for panel in ("setup", "scatter", "structure", "matrix", "strip"):
+    for panel in ("setup", "scatter", "structure", "ranking", "strip"):
         print(f"   panel-{panel} container present: "
               f"{any(i.endswith('-panel-' + panel) for i in ids)}")
 

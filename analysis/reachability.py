@@ -10,6 +10,12 @@ This is drug-independent, so it is computed ONCE per protein and reused for
 every drug. That is the whole reason it is its own module: scanning four drugs
 is one reachability pass plus four disruption passes.
 
+Codon distance is one of the two components of the reachability axis. The other
+is viability (analysis/viability.py): whether the protein that results is still
+a working kinase. Both are properties of the mutation alone. They are combined
+in service._matrix_for, not here, so that this module stays a pure function of
+the gene sequence and can be checked on its own.
+
 Accuracy note: the distance depends on the ACTUAL codon in the gene, not just
 the amino acid. Threonine has four codons; only ACG reaches methionine in one
 step, the other three need two. So we fetch the real coding sequence and read

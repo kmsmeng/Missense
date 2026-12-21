@@ -136,8 +136,12 @@ def caption(drug, selected=None, limitation=None):
     if selected:
         bits.append(f"The outlined cell is {selected[0]}{selected[1]}.")
     if limitation:
-        # the caption has room for the short form; the full sentence is in
-        # the evidence panel, and this must never be dropped entirely
-        bits.append("<i>Does not check whether the mutant protein still "
-                    "works.</i>")
+        # The caption has room for the short form; the full sentence is in
+        # the evidence panel, and this must never be dropped entirely.
+        # Keep it true: the catalytic residues ARE now discounted, so the old
+        # blanket "does not check whether the protein still works" would
+        # undersell the filter while still being read as the whole limit.
+        bits.append("<i>Discounts the catalytic residues; does not check "
+                    "folding, and scores any greasy-to-charged swap as "
+                    "severe.</i>")
     return " ".join(bits)

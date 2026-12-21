@@ -9,19 +9,15 @@ Nothing here imports Streamlit, so the same calls work from a notebook,
 a test or a script.
 """
 
-import re
-
 from analysis.targets import TARGETS, get_targets, get_drugs
 from analysis.structure import (load_complex, fetch_sequence, fetch_structure,
                                 residue_at, one_letter)
 from analysis.contacts import contact_map
-from analysis.scoring import (rank_drugs, scan_drug, scan_matrix, verdicts,
-                              program_risk, pocket_positions, LABELS, CELL)
+from analysis.scoring import scan_matrix, CELL
 from analysis.reachability import fetch_cds, reachability
-from analysis.tolerance import lookup as am_lookup, position_summary, matrix
-from analysis.explain import describe, describe_cell, summarise, summarise_matrix
-
-HEATMAP_PAD = 6          # residues either side of the mutation in the default window
+from analysis import viability
+from analysis.tolerance import lookup as am_lookup, position_summary
+from analysis.explain import describe_cell, summarise_ranking
 
 
 class ServiceError(Exception):
@@ -44,46 +40,6 @@ def _check_target(target):
     if target not in TARGETS:
         raise ServiceError(f"'{target}' is not one of the available targets "
                            f"({', '.join(TARGETS)}).")
-
-
-# ---------- input ----------
-
-THREE_TO_ONE = {
-    "Ala": "A", "Arg": "R", "Asn": "N", "Asp": "D", "Cys": "C", "Gln": "Q",
-    "Glu": "E", "Gly": "G", "His": "H", "Ile": "I", "Leu": "L", "Lys": "K",
-    "Met": "M", "Phe": "F", "Pro": "P", "Ser": "S", "Thr": "T", "Trp": "W",
-    "Tyr": "Y", "Val": "V",
-}
-
-_THREE = re.compile(r"^(?:p\.)?([A-Za-z]{3})(\d+)([A-Za-z]{3})$")
-_ONE = re.compile(r"^(?:p\.)?([A-Za-z])(\d+)([A-Za-z])$")
-_NOT_SUB = re.compile(r"(del|ins|dup|fs|ext|\*|Ter|=)", re.I)
-
-
-def parse_mutation(text):
-    """'T790M', 'p.T790M' or 'Thr790Met' -> (ref, pos, alt). Raises ServiceError."""
-    change = (text or "").strip()
-    m = _THREE.match(change) or _ONE.match(change)
-    if not m:
-        if _NOT_SUB.search(change):
-            raise ServiceError(
-                "Only single amino-acid substitutions are supported "
-                "(deletions, insertions, frameshifts and stop codons are not).")
-        raise ServiceError(
-            f"Could not read '{change}'. Use a form like T790M, p.T790M or Thr790Met.")
-
-    def one(code):
-        c = code.upper() if len(code) == 1 else THREE_TO_ONE.get(code.capitalize())
-        if c not in set(THREE_TO_ONE.values()):
-            raise ServiceError(f"'{code}' is not a standard amino acid.")
-        return c
-
-    ref, pos, alt = one(m.group(1)), int(m.group(2)), one(m.group(3))
-    if pos < 1:
-        raise ServiceError("Position must be 1 or greater.")
-    if ref == alt:
-        raise ServiceError("The original and new amino acids are the same.")
-    return ref, pos, alt
 
 
 # ---------- structures, loaded once ----------
@@ -121,115 +77,18 @@ def _coding_sequence(target):
     return _cds[target]
 
 
-# ---------- the two modes ----------
-
-def rank(target, mutation, selected=None, cutoff=4.0):
-    """Rank drug candidates against one mutation.
-
-    target     e.g. "EGFR"
-    mutation   e.g. "T790M"
-    selected   list of drug names, or None for all of them
-
-    Returns a dict with the mutation, the ranked drugs with their evidence and
-    explanation, the position's AlphaMissense context, and the heatmap window.
-    """
-    _check_target(target)
-    ref, pos, alt = parse_mutation(mutation)
-    t = TARGETS[target]
-    seq = fetch_sequence(t["uniprot"])
-
-    # the reference residue must really be there, or everything after is nonsense
-    if pos > len(seq):
-        raise ServiceError(f"Position {pos} is beyond the end of {target} "
-                           f"({len(seq)} residues).")
-    if seq[pos - 1] != ref:
-        raise ServiceError(f"Position {pos} of {target} is {seq[pos - 1]}, not {ref}. "
-                           "Check the residue number.")
-
-    # None means "all of them"; an empty list means the user ticked nothing,
-    # which is an error rather than a reason to silently score everything.
-    names = list(get_drugs(target)) if selected is None else list(selected)
-    unknown = [n for n in names if n not in get_drugs(target)]
-    if unknown:
-        raise ServiceError(f"Unknown drug(s): {', '.join(unknown)}.")
-    if not names:
-        raise ServiceError("Pick at least one drug candidate.")
-
-    complexes, warnings = {}, []
-    for n in names:
-        cx, cov = _complex(target, n)
-        # the crystal must agree with UniProt at this position
-        res = residue_at(cx, pos)
-        if res is None:
-            warnings.append(f"{n}: residue {pos} is not present in {cx['pdb']}, "
-                            "so it could not be scored.")
-        elif one_letter(res) != ref:
-            warnings.append(f"{n}: {cx['pdb']} has {one_letter(res)} at position {pos}, "
-                            f"not {ref}; this crystal may carry its own mutation.")
-        complexes[n] = (cx, cov)
-
-    ranked = rank_drugs(complexes, pos, alt, cutoff)
-    for r in ranked:
-        r["label_text"] = LABELS.get(r["label"], r["label"])
-        r["explanation"] = describe(r)
-        r["pdb"] = complexes[r["drug"]][0]["pdb"]
-
-    result = {
-        "target": target,
-        "uniprot": t["uniprot"],
-        "mutation": {"from": ref, "position": pos, "to": alt, "text": f"{ref}{pos}{alt}"},
-        "ranked": ranked,
-        "tolerance": {
-            "variant": am_lookup(t["uniprot"], ref, pos, alt),
-            "position": position_summary(t["uniprot"], pos),
-            "note": "AlphaMissense predicts damage to the protein's own function, "
-                    "not drug binding. Shown as context; it does not affect the ranking.",
-        },
-        "heatmap_window": {"start": max(1, pos - HEATMAP_PAD),
-                           "end": min(len(seq), pos + HEATMAP_PAD)},
-        "warnings": warnings,
-    }
-    result["summary"] = summarise(result)
-    return result
-
-
-def scan(target, drug, cutoff=4.0, limit=50):
-    """Every pocket substitution for one drug, ranked by resistance risk."""
-    _check_target(target)
-    if drug not in get_drugs(target):
-        raise ServiceError(f"'{drug}' is not a candidate for {target}.")
-
-    cx, cov = _complex(target, drug)
-    uniprot = TARGETS[target]["uniprot"]
-
-    results = scan_drug(cx, cov, cutoff)
-    for r in results:
-        r["label_text"] = LABELS.get(r["label"], r["label"])
-        r["text"] = f"{r['ref']}{r['pos']}{r['alt']}"
-        r["tolerance"] = am_lookup(uniprot, r["ref"], r["pos"], r["alt"])
-
-    return {
-        "target": target,
-        "drug": drug,
-        "pdb": cx["pdb"],
-        "pocket_residues": sorted(contact_map(cx, cutoff)),
-        "ranked": results[:limit],
-        "total": len(results),
-        "note": "Ranked by predicted loss of drug grip. Substitutions that would "
-                "destroy the protein are not filtered out yet, so some high "
-                "scorers are not plausible resistance routes.",
-    }
-
-
 _matrices = {}
 
 
 def _matrix_for(target, names, cutoff):
     """The full scan for these drugs, computed once and reused.
 
-    Both the matrix view and the risk heatmap need every cell, and scoring
-    400 substitutions against three structures is not something to repeat
-    per widget interaction.
+    Both the ranked list and the risk heatmap need every cell, and scoring
+    400 substitutions is not something to repeat per widget interaction.
+
+    `names` is a list even though the app now scans one drug at a time: the
+    engine stays multi-drug so cross-drug comparison can come back without
+    rebuilding it, and so one cache entry serves both callers for a given drug.
     """
     key = (target, tuple(names), cutoff)
     if key in _matrices:
@@ -244,25 +103,40 @@ def _matrix_for(target, names, cutoff):
         # the gene must agree with the structure before we read a codon here
         if pos > len(seq) or seq[pos - 1] != ref:
             return None
-        return reachability(cds, pos, ref, alt)
+        reach = reachability(cds, pos, ref, alt)
+        if reach is None:
+            return None
+
+        # The second component of the same axis. Codon distance asks whether DNA
+        # can produce the substitution; viability asks whether the cell that
+        # carries it is still a working kinase. Both are properties of the
+        # mutation alone, so both belong here and are computed once per protein.
+        #
+        # Multiplied into `factor`, which is what scoring.py reads, but the two
+        # inputs are kept alongside it so the UI can say why a row sank and the
+        # CSV can carry each number separately.
+        v_factor, v_note = viability.factor(target, pos)
+        return {**reach,
+                "codon_factor": reach["factor"],
+                "viability_factor": v_factor,
+                "viability_note": v_note,
+                "factor": round(reach["factor"] * v_factor, 4)}
 
     out = scan_matrix(complexes, reach_for, cutoff)
     _matrices[key] = out
     return out
 
 
-def _drug_names(target, selected):
-    names = list(get_drugs(target)) if selected is None else list(selected)
-    unknown = [n for n in names if n not in get_drugs(target)]
-    if unknown:
-        raise ServiceError(f"Unknown drug(s): {', '.join(unknown)}.")
-    if not names:
-        raise ServiceError("Pick at least one drug candidate.")
-    return names
+def _check_drug(target, drug):
+    _check_target(target)
+    if drug not in get_drugs(target):
+        raise ServiceError(
+            f"'{drug}' is not a candidate for {target} "
+            f"({', '.join(get_drugs(target))}).")
 
 
-def risk_grid(target, drug, selected=None, cutoff=4.0, aa_order=None):
-    """Pocket-wide risk for ONE drug, as a grid for the heatmap.
+def risk_grid(target, drug, cutoff=4.0, aa_order=None):
+    """Pocket-wide risk for one drug, as a grid for the heatmap.
 
     Coloured by combined risk, not by protein tolerance: dark always means
     danger, with nothing for the reader to invert. Rows are the new amino
@@ -270,12 +144,8 @@ def risk_grid(target, drug, selected=None, cutoff=4.0, aa_order=None):
     """
     import pandas as pd
 
-    _check_target(target)
-    names = _drug_names(target, selected)
-    if drug not in names:
-        raise ServiceError(f"'{drug}' is not one of the scanned candidates.")
-
-    out = _matrix_for(target, names, cutoff)
+    _check_drug(target, drug)
+    out = _matrix_for(target, [drug], cutoff)
     rows = list(aa_order or "GAVLISTCMDNEQRKHFYWP")
     positions = out["positions"]
 
@@ -296,96 +166,220 @@ def risk_grid(target, drug, selected=None, cutoff=4.0, aa_order=None):
             "contacts": sorted(contact_map(_complex(target, drug)[0], cutoff))}
 
 
-def scan_all(target, selected=None, cutoff=4.0, limit=None):
-    """THE primary call: scan the pocket against every candidate at once.
+def triage(target, drug, cutoff=4.0, limit=None):
+    """THE primary call: which substitutions are likeliest to break this drug?
 
-    Returns the mutation x drug matrix, the candidate verdicts derived from
-    its columns, any mutation that breaks every candidate, and the funnel
-    numbers that explain how a whole protein narrowed to a shortlist.
+    One target, one drug, one ranked list, worst threat first. That is the
+    question a lab actually asks, and it is why this replaced the earlier
+    mutation x drug matrix: a matrix has to pick one row order for every
+    candidate at once, and that order belongs to no single drug. Osimertinib's
+    own worst threats are six substitutions at the cysteine it bonds to; a
+    shared ordering buried them under mutations that happened to affect all
+    three candidates a little.
 
-    Every flagged mutation is returned; limit caps that for a caller that
-    wants fewer. The funnel counts are computed over all of them either way,
-    so the arithmetic stays honest.
+    Returns the ranked list, the funnel numbers that explain how a whole
+    protein narrowed to a shortlist, and the two axes per mutation for the
+    scatter. Every flagged substitution is returned; `limit` caps that for a
+    caller that wants fewer, while the funnel counts stay over all of them so
+    the arithmetic cannot drift from the claim.
     """
-    _check_target(target)
+    _check_drug(target, drug)
     t = TARGETS[target]
     seq = fetch_sequence(t["uniprot"])
-    names = _drug_names(target, selected)
 
-    matrix_out = _matrix_for(target, names, cutoff)
-    mutations = matrix_out["mutations"]
+    out = _matrix_for(target, [drug], cutoff)
+    mutations = out["mutations"]
 
-    flagged = [m for m in mutations
-               if any(c.get("label") in ("broken", "weakened")
-                      for c in m["by_drug"].values())]
+    # Only substitutions this crystal actually models can be ranked. One that
+    # the structure is missing is reported as unknown, never as safe.
+    scored = [m for m in mutations
+              if m["by_drug"].get(drug, {}).get("risk") is not None]
 
-    # Every flagged mutation is returned, not just the top of the ranking.
-    # The known cases are the reason: T790M and C797S land around rank 40,
-    # so a short list would leave the two substitutions the whole demo turns
-    # on invisible. The matrix scrolls, so there is room for all of them.
+    # Sorted explicitly on this drug's own risk. scan_matrix's own order would
+    # give the same answer for a single drug, but by coincidence rather than
+    # intent, and that is the exact bug this call exists to fix.
+    scored.sort(key=lambda m: -m["by_drug"][drug]["risk"])
+
+    flagged = [m for m in scored
+               if m["by_drug"][drug]["label"] in ("broken", "weakened")]
     shown = flagged if limit is None else flagged[:limit]
 
-    # Each cell is rendered as a copy: the underlying matrix is cached and
-    # shared between calls, so attaching per-request text to it directly
-    # would accumulate across every scan. The heavy `evidence` dict is
-    # dropped once its sentence has been written, which keeps the result
-    # small enough to show in full in the evidence panel.
-    trimmed = []
-    for m in shown:
-        cells = {}
-        for drug in names:
-            cell = m["by_drug"].get(drug)
-            if cell is None:
-                continue
-            cells[drug] = {k: v for k, v in cell.items() if k != "evidence"}
-            cells[drug]["reason"] = describe_cell(m, drug)
-            cells[drug]["glyph"] = CELL.get(cell["label"], {}).get("glyph", "?")
-        trimmed.append({**m, "by_drug": cells})
-    shown = trimmed
+    # What the viability filter took out. The discount is heavy enough that a
+    # catalytic substitution can never reach the flagged band (the highest any
+    # of them still scores is about 0.03, against a 0.15 threshold), so none of
+    # them can appear as a row. That makes a per-row marker useless and a count
+    # necessary: without it the filter would be invisible, and a reader looking
+    # for D855V would find it missing with no explanation.
+    discounted = [m for m in mutations
+                  if m["reachability"]["viability_factor"] < 1.0]
+    discounted_positions = sorted({m["position"] for m in discounted})
+
+    # Each row is built as a copy. The underlying matrix is cached and shared
+    # between calls, so attaching per-request text to it would accumulate
+    # across every scan. The evidence dict is flattened to the few fields the
+    # table and the CSV need, then dropped: keeping it whole would make the
+    # result too big to show in full in the evidence panel.
+    ranked = []
+    for i, m in enumerate(shown, 1):
+        cell = m["by_drug"][drug]
+        ev = cell["evidence"]
+        contact, sub = ev["contact"], ev["substitution"]
+        reach = m["reachability"]
+        ranked.append({
+            "rank": i,
+            "name": m["name"],
+            "position": m["position"],
+            "from": m["from"],
+            "to": m["to"],
+            "risk": cell["risk"],
+            "label": cell["label"],
+            "label_text": CELL.get(cell["label"], {}).get("text", cell["label"]),
+            "glyph": CELL.get(cell["label"], {}).get("glyph", "?"),
+            "reason": describe_cell(m, drug),
+            "reachability": reach,
+            # the measured inputs, flattened for the table and the export
+            "disruption": cell["disruption"],
+            "distance": contact["distance"],
+            "contact_part": contact["part"],
+            "contact_atoms": contact["atoms"],
+            "in_contact": contact["in_contact"],
+            "volume_change": sub.get("volume_change"),
+            "covalent_hit": ev["anchor"]["direct_hit"],
+        })
 
     result = {
         "target": target,
         "uniprot": t["uniprot"],
-        "drugs": names,
-        "pdb": {n: _complex(target, n)[0]["pdb"] for n in names},
-        "positions": matrix_out["positions"],
-        "mutations": shown,
-        "verdicts": verdicts(mutations, names),
-        "program_risk": program_risk(mutations, names),
+        "drug": drug,
+        "pdb": _complex(target, drug)[0]["pdb"],
+        "positions": out["positions"],
+        "ranked": ranked,
         "funnel": {
             # every single substitution in the protein, pocket or not
             "possible": len(seq) * 19,
-            # the ones that could touch a drug at all
-            "in_pocket": len(mutations),
-            "pocket_residues": len(matrix_out["positions"]),
+            # the ones that could touch this drug at all
+            "in_pocket": len(scored),
+            "pocket_residues": len(out["positions"]),
             # the ones worth anyone's time
             "flagged": len(flagged),
             "shown": len(shown),
+            # removed for being dead-kinase routes rather than resistance ones
+            "discounted": len(discounted),
         },
-        "note": "Ranked by predicted loss of drug grip, filtered by how many "
-                "DNA base changes the substitution needs. Prioritisation for "
-                "validation, not a measurement.",
-        # Stated in the UI rather than quietly fixed. Nothing here checks
-        # whether the mutant protein still works, so a substitution at a
-        # catalytically essential residue (D855, the DFG aspartate) can rank
-        # high while being a dead kinase rather than a resistant one.
-        "limitation": "Nothing here checks whether the mutant protein still "
-                      "functions, so some high-ranking substitutions would "
-                      "disable the kinase rather than create a resistant one. "
+        "discounted": {
+            "count": len(discounted),
+            "positions": discounted_positions,
+            "notes": {p: viability.factor(target, p)[1]
+                      for p in discounted_positions},
+        },
+        "note": "Ranked by predicted loss of drug grip, discounted by how many "
+                "DNA base changes the substitution needs and whether the mutant "
+                "kinase would still function. Prioritisation for validation, "
+                "not a measurement.",
+        # Stated in the UI rather than left for the reader to discover. The
+        # catalytic filter removed the dead-kinase substitutions from the head
+        # of the list; it did not make the physicochemical term good.
+        "limitation": "Substitutions at the four catalytic residues are "
+                      "discounted, but nothing here checks whether the mutant "
+                      "protein still folds, and the property term scores any "
+                      "greasy-to-charged swap as severe wherever it lands. "
                       "Read the order as a shortlist, not a verdict.",
         # the two axes, for the scatter: every scored mutation as one point
         "scatter": [{"name": m["name"],
-                     "disruption": max((c.get("disruption") or 0)
-                                       for c in m["by_drug"].values()),
+                     "disruption": m["by_drug"][drug]["disruption"] or 0,
                      "reach": m["reachability"]["factor"],
                      "codon_changes": m["reachability"]["codon_changes"],
-                     "risk": m["worst_risk"],
-                     "flagged": any(c.get("label") in ("broken", "weakened")
-                                    for c in m["by_drug"].values())}
-                    for m in mutations],
+                     "risk": m["by_drug"][drug]["risk"],
+                     "flagged": m["by_drug"][drug]["label"] in ("broken", "weakened")}
+                    for m in scored],
     }
-    result["summary"] = summarise_matrix(result)
+    result["summary"] = summarise_ranking(result)
     return result
+
+
+# ---------- what a lab takes to the bench ----------
+
+EXPORT_COLUMNS = [
+    "rank", "mutation", "position", "ref", "alt", "risk", "label",
+    "codon", "codon_changes", "codon_factor", "viability_factor",
+    "viability_note", "distance_A", "contact_part", "contact_atoms",
+    "disruption", "volume_change_A3", "covalent_hit", "reason",
+]
+
+
+def export_rows(result):
+    """The ranked list as flat rows, ready to be written as CSV.
+
+    Every number that produced the ranking, one row per substitution, so a
+    result can be checked, sorted and argued with outside this app. Plain
+    columns with no comment preamble, so pandas.read_csv just works.
+    """
+    rows = []
+    for r in result["ranked"]:
+        reach = r["reachability"]
+        rows.append({
+            "rank": r["rank"],
+            "mutation": r["name"],
+            "position": r["position"],
+            "ref": r["from"],
+            "alt": r["to"],
+            "risk": r["risk"],
+            "label": r["label_text"],
+            "codon": reach["codon"],
+            "codon_changes": reach["codon_changes"],
+            "codon_factor": reach["codon_factor"],
+            "viability_factor": reach["viability_factor"],
+            "viability_note": reach["viability_note"] or "",
+            "distance_A": r["distance"],
+            "contact_part": r["contact_part"] or "",
+            "contact_atoms": r["contact_atoms"],
+            "disruption": r["disruption"],
+            "volume_change_A3": r["volume_change"],
+            "covalent_hit": r["covalent_hit"],
+            "reason": r["reason"],
+        })
+    return rows
+
+
+def export_filename(result):
+    """A filename that carries its own provenance: target, drug, structure, date."""
+    from datetime import date
+    return (f"APOLLO_{result['target']}_{result['drug']}_"
+            f"{result['pdb']}_{date.today().isoformat()}.csv")
+
+
+# ---------- AlphaMissense, as context and never as a score ----------
+
+def position_context(target, pos):
+    """What AlphaMissense says about one position, for the context panel.
+
+    Shown, never scored. We tested AlphaMissense as a tolerance prior on EGFR
+    and it failed: it predicts damage to the protein's own function, which is
+    a different question from whether a substitution will appear in a patient.
+    All eight known EGFR resistance mutations score as likely pathogenic.
+    analysis/tolerance.py carries the evidence and the decision.
+
+    It is still worth showing, because "every substitution here scores as
+    damaging" is true of most drug-pocket residues and a reader should be able
+    to see that for themselves rather than take our word for it.
+    """
+    _check_target(target)
+    uniprot = TARGETS[target]["uniprot"]
+    summary = position_summary(uniprot, pos)
+    if summary is None:
+        return None
+    return {
+        "position": pos,
+        **summary,
+        "caveat": "AlphaMissense predicts damage to the protein's own function, "
+                  "not drug binding, and does not affect the ranking.",
+    }
+
+
+def variant_context(target, ref, pos, alt):
+    """AlphaMissense for one substitution. Context only; see position_context."""
+    _check_target(target)
+    return am_lookup(TARGETS[target]["uniprot"], ref, pos, alt)
 
 
 def structure_view(target, drug, pos=None, cutoff=4.0):
@@ -396,9 +390,7 @@ def structure_view(target, drug, pos=None, cutoff=4.0):
     the marker lands in the right place even if a viewer's parser numbers
     residues differently from Biopython.
     """
-    _check_target(target)
-    if drug not in get_drugs(target):
-        raise ServiceError(f"'{drug}' is not a candidate for {target}.")
+    _check_drug(target, drug)
 
     cx, _ = _complex(target, drug)
     d = get_drugs(target)[drug]
@@ -424,22 +416,3 @@ def structure_view(target, drug, pos=None, cutoff=4.0):
                 "coord": [round(float(c), 3) for c in atom.coord],
             }
     return out
-
-
-def heatmap(target, start=None, end=None, aa_order="GAVLISTCMDNEQRKHFYWP"):
-    """The AlphaMissense grid for a residue window, plus the pocket residues."""
-    _check_target(target)
-    uniprot = TARGETS[target]["uniprot"]
-    m, ref_seq = matrix(uniprot, aa_order)
-
-    if start is not None and end is not None:
-        cols = [c for c in m.columns if start <= c <= end]
-        m = m[cols]
-        ref_seq = ref_seq.loc[ref_seq.index.isin(cols)]
-
-    contacts = {}
-    for name in get_drugs(target):
-        cx, _ = _complex(target, name)
-        contacts[name] = sorted(contact_map(cx))
-
-    return {"matrix": m, "ref_seq": ref_seq, "contacts": contacts}

@@ -1,7 +1,9 @@
-# Step 6 check: the whole pipeline through one function call.
+# Check: the whole pipeline through one function call.
 # Run from the project root:  python scripts/check_service.py
 
-import os, sys, json
+import json
+import os
+import sys
 sys.path.insert(0, os.getcwd())
 
 from analysis import service
@@ -11,62 +13,64 @@ print("targets:", service.targets())
 print("drugs:  ", json.dumps(service.drugs("EGFR")))
 
 print("\n" + "=" * 68)
-r = service.rank("EGFR", "T790M")
+r = service.triage("EGFR", "osimertinib")
 print(r["summary"])
 print("=" * 68)
-for d in r["ranked"]:
-    print(f"\n  {d['order']}. {d['drug']}  [{d['label_text']}]  score {d['score']}  ({d['pdb']})")
-    print(f"     {d['explanation']}")
-print(f"\n  position context: {r['tolerance']['position']['conservation']}, "
-      f"variant score {r['tolerance']['variant']['score']}")
-print(f"  heatmap window: {r['heatmap_window']['start']}-{r['heatmap_window']['end']}")
-print(f"  warnings: {r['warnings'] or 'none'}")
+print(f"  target {r['target']} ({r['uniprot']})  drug {r['drug']}  structure {r['pdb']}")
+print(f"  funnel {r['funnel']}")
+print(f"  discounted {r['discounted']['count']} at {r['discounted']['positions']}")
+print(f"  limitation: {r['limitation']}")
+
+print("\n  top 5:")
+for x in r["ranked"][:5]:
+    print(f"    {x['rank']}. {x['name']:8} risk {x['risk']:<7} {x['label_text']}")
+    print(f"       {x['reason']}")
 
 print("\n" + "=" * 68)
-r = service.rank("EGFR", "C797S", selected=["osimertinib", "gefitinib"])
-print(r["summary"])
+print("Input errors are messages, not tracebacks")
 print("=" * 68)
-for d in r["ranked"]:
-    print(f"  {d['order']}. {d['drug']:<12} [{d['label_text']:<15}] {d['explanation']}")
-
-# input validation: every one of these should give a clear message, not a crash
-print("\n=== error handling")
-BAD = [("EGFR", "T790X"), ("EGFR", "K790M"), ("EGFR", "T9999M"), ("EGFR", "T790del"),
-       ("EGFR", "T790T"), ("EGFR", "nonsense"), ("BRAF", "V600E")]
-for target, mut in BAD:
+for target, drug in (("EGFR", "aspirin"), ("BRAF", "osimertinib"), ("EGFR", "")):
     try:
-        service.rank(target, mut)
-        print(f"  {target} {mut:<10} NO ERROR RAISED  <-- problem")
+        service.triage(target, drug)
+        print(f"  {target!r}, {drug!r}: NO ERROR RAISED  <-- unexpected")
     except ServiceError as e:
-        print(f"  {target} {mut:<10} {e}")
+        print(f"  {target!r}, {drug!r}: {e}")
+    except Exception as e:
+        print(f"  {target!r}, {drug!r}: {type(e).__name__} (not a ServiceError)  <-- unexpected")
 
-try:
-    service.rank("EGFR", "T790M", selected=[])
-except ServiceError as e:
-    print(f"  {'no drugs picked':<17} {e}")
+print("\n" + "=" * 68)
+print("Every drug scans, and the result is JSON-serialisable")
+print("=" * 68)
+for drug in service.drugs("EGFR"):
+    rr = service.triage("EGFR", drug)
+    size = len(json.dumps(rr))
+    print(f"  {drug:<12} {rr['funnel']['flagged']:>3} flagged of "
+          f"{rr['funnel']['in_pocket']:>3}   {size / 1024:.0f} KB of JSON")
 
-# the three input formats should agree
-a = service.rank("EGFR", "T790M")["mutation"]
-b = service.rank("EGFR", "p.T790M")["mutation"]
-c = service.rank("EGFR", "Thr790Met")["mutation"]
-print(f"\n  formats agree: {a == b == c}  ({a['text']})")
+print("\n" + "=" * 68)
+print("The heatmap grid and the ranking agree, because they share a scan")
+print("=" * 68)
+grid = service.risk_grid("EGFR", "osimertinib")
+top = r["ranked"][0]
+cell = grid["matrix"].loc[top["to"], top["position"]]
+print(f"  {top['name']}: ranking says {top['risk']}, grid says {cell}")
+print(f"  same number: {cell == top['risk']}")
+print(f"  grid covers {len(grid['matrix'].columns)} positions x "
+      f"{len(grid['matrix'].index)} substitutions")
+print(f"  contact residues marked: {grid['contacts']}")
 
-# scan mode
-print("\n=== scan mode: osimertinib")
-s = service.scan("EGFR", "osimertinib", limit=5)
-print(f"  pocket residues ({len(s['pocket_residues'])}): {s['pocket_residues']}")
-print(f"  {s['total']} substitutions scored, top 5:")
-for r2 in s["ranked"]:
-    am = r2["tolerance"]
-    print(f"    {r2['text']:<8} {r2['score']:<6} {r2['label_text']:<16} "
-          f"AlphaMissense {am['score'] if am else '-'}")
-print(f"  note: {s['note']}")
+print("\n" + "=" * 68)
+print("AlphaMissense: reported, never scored")
+print("=" * 68)
+ctx = service.position_context("EGFR", 790)
+var = service.variant_context("EGFR", "T", 790, "M")
+print(f"  T790 position: {ctx['conservation']}, mean {ctx['mean']}, "
+      f"{ctx['benign_count']} of {ctx['n']} benign")
+print(f"  T790M variant: {var['score']} ({var['class']})")
+print(f"  caveat carried: {ctx['caveat']}")
+print("  Its score is 0.966, firmly pathogenic, and T790M leaves a working")
+print("  kinase - which is exactly why it is not in the ranking.")
+print(f"  absent from the ranked rows: "
+      f"{all('tolerance' not in x and 'am_' not in x for x in r['ranked'][0])}")
 
-# heatmap data
-h = service.heatmap("EGFR", 785, 800)
-print(f"\n=== heatmap window 785-800: matrix {h['matrix'].shape}, "
-      f"contacts per drug { {k: len(v) for k, v in h['contacts'].items()} }")
-
-# the result must survive a round trip to JSON, since the UI will serialise it
-json.dumps(service.rank("EGFR", "T790M"))
-print("\nrank() result is JSON-serialisable: OK")
+print("\ndone")

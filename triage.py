@@ -2,19 +2,19 @@
 
 Run from the project root:  streamlit run triage.py
 
-Scan a drug target's binding pocket against several candidate compounds at
-once, and get back the substitutions most likely to cause resistance, with
-which candidates each one breaks.
+Pick a target and one drug, and get back the substitutions in that drug's
+binding pocket most likely to cause resistance, ranked worst first, with the
+measured reason on every row and a CSV to take to the bench.
 
 This file is presentation only. Every number on screen comes from
 analysis/service.py; nothing is computed here.
 
-Layout, as in Updated_UI.png: one dark bar carrying the name, the funnel
-numbers and the shared-route alert; then setup and the two-axis scatter down
-the left, the 3D structure as the hero in the centre, the mutation x drug
-matrix on the right, and the pocket-wide risk heatmap across the bottom. The page is one screen tall and each panel scrolls
-inside its own card (see theme.FIT_CSS). Each panel is a keyed container,
-which is how the CSS finds and sizes it.
+Layout: one dark bar carrying the name, the funnel numbers and what the
+viability filter discounted; then setup and the two-axis scatter down the left,
+the 3D structure as the hero in the centre, the ranked list on the right, and
+the pocket-wide risk heatmap across the bottom. The page is one screen tall and
+each panel scrolls inside its own card (see theme.FIT_CSS). Each panel is a
+keyed container, which is how the CSS finds and sizes it.
 """
 
 import streamlit as st
@@ -22,7 +22,7 @@ import streamlit.components.v1 as components
 
 from analysis import service
 from analysis.service import ServiceError
-from ui import theme, viewer, heatmap, matrix, scatter
+from ui import theme, viewer, heatmap, ranking, scatter
 
 st.set_page_config(page_title="APOLLO", layout="wide")
 theme.inject()
@@ -31,22 +31,32 @@ VIEWER_PX = 320     # starting height; the CSS stretches it to fill its card
 
 
 # ---------- cached service calls ----------
-# Scoring 400 substitutions against three structures is not something to
+# Scoring every pocket substitution against a structure is not something to
 # repeat on every widget interaction.
 
 @st.cache_data(show_spinner=False)
-def run_scan(target, drugs):
-    return service.scan_all(target, list(drugs))
+def run_triage(target, drug):
+    return service.triage(target, drug)
 
 
 @st.cache_data(show_spinner=False)
-def get_grid(target, drug, drugs):
-    return service.risk_grid(target, drug, list(drugs))
+def get_grid(target, drug):
+    return service.risk_grid(target, drug)
 
 
 @st.cache_data(show_spinner=False)
 def get_view(target, drug, pos):
     return service.structure_view(target, drug, pos)
+
+
+@st.cache_data(show_spinner=False)
+def get_context(target, pos):
+    return service.position_context(target, pos)
+
+
+@st.cache_data(show_spinner=False)
+def get_variant(target, ref, pos, alt):
+    return service.variant_context(target, ref, pos, alt)
 
 
 # ---------- state ----------
@@ -58,7 +68,7 @@ st.session_state.setdefault("error", None)
 header_slot = st.empty()
 
 # ---------- panels, declared before they are filled ----------
-left, centre, right = st.columns([1, 2.05, 1.5], gap="small")
+left, centre, right = st.columns([1, 1.85, 1.75], gap="small")
 with left:
     with st.container(key="col-left"):
         setup_panel = st.container(border=True, key="panel-setup")
@@ -66,7 +76,7 @@ with left:
 with centre:
     structure_panel = st.container(border=True, key="panel-structure")
 with right:
-    matrix_panel = st.container(border=True, key="panel-matrix")
+    ranking_panel = st.container(border=True, key="panel-ranking")
 strip_panel = st.container(border=True, key="panel-strip")
 
 
@@ -78,20 +88,21 @@ with setup_panel:
     target = st.selectbox("Target protein", list(targets),
                           format_func=lambda k: f"{k} ({targets[k].split('(')[0].strip()})")
 
+    # One drug, not a multi-select. Resistance is a property of a mutation
+    # paired with a specific molecule, and the ranking only means something
+    # for one molecule at a time.
     all_drugs = list(service.drugs(target))
-    # pills rather than a checkbox each: the panel has to hold the scatter
-    # below it, and three stacked checkboxes cost twice the height
-    chosen = st.pills("Candidates", all_drugs, selection_mode="multi",
-                      default=all_drugs, format_func=str.title) or []
+    drug = st.selectbox("Drug", all_drugs, format_func=str.title)
 
     go = st.button("Scan pocket", type="primary", width="stretch")
 
-    evidence_slot = st.container()
+    download_slot = st.container()
+    context_slot = st.container()
 
     if go:
         st.session_state["error"] = None
         try:
-            st.session_state["result"] = run_scan(target, tuple(chosen))
+            st.session_state["result"] = run_triage(target, drug)
         except ServiceError as e:
             st.session_state["result"] = None
             st.session_state["error"] = str(e)
@@ -99,56 +110,86 @@ with setup_panel:
 result = st.session_state["result"]
 error = st.session_state["error"]
 
-with evidence_slot:
-    if result:
-        with st.expander("Evidence"):
-            st.json(result)
+# Everything below reads the drug from the RESULT, never from the widget, so
+# changing the selector without rescanning cannot mislabel what is on screen.
+shown = result["drug"] if result else None
 
 
 # ---------- the bar, now that the funnel numbers exist ----------
-header_slot.markdown(matrix.header_html(result), unsafe_allow_html=True)
+header_slot.markdown(ranking.header_html(result), unsafe_allow_html=True)
 
 
 # ---------- 2. structure, the hero ----------
 with structure_panel:
     theme.step(2, "Structure")
 
-    shown = None
+    focus = None
     if not result:
         components.html(viewer.placeholder_html(
             text="Scan the pocket to see the structure"), height=VIEWER_PX)
     else:
-        drugs = result["drugs"]
-        top = result["mutations"][0] if result["mutations"] else None
-        c1, c2 = st.columns([1.35, 1])
-        shown = c1.selectbox("Drug shown", drugs, format_func=str.title,
-                             label_visibility="collapsed")
-        names = [m["name"] for m in result["mutations"]]
-        picked = c2.selectbox("Mutation", names, label_visibility="collapsed") \
-            if names else None
+        names = [r["name"] for r in result["ranked"]]
+        picked = st.selectbox("Mutation shown", names,
+                              label_visibility="collapsed") if names else None
+        focus = next((r for r in result["ranked"] if r["name"] == picked), None)
 
-        focus = next((m for m in result["mutations"] if m["name"] == picked), top)
         try:
-            view = get_view(target, shown, focus["position"] if focus else None)
+            view = get_view(result["target"], shown,
+                            focus["position"] if focus else None)
             components.html(viewer.structure_html(view), height=VIEWER_PX)
             st.markdown(viewer.legend_html(), unsafe_allow_html=True)
         except ServiceError as e:
             components.html(viewer.placeholder_html(text=str(e)), height=VIEWER_PX)
 
 
-# ---------- 3. the matrix ----------
-with matrix_panel:
-    theme.step(3, "Which mutation breaks which drug")
+# ---------- 3. the ranked list ----------
+with ranking_panel:
+    theme.step(3, f"Which mutation breaks {shown.title()}" if shown
+               else "Which mutation breaks the drug")
 
     if error:
         st.error(error)
     elif not result:
-        st.info("Read a row for shared risk across candidates, or a column "
-                "for one candidate's weak spots.")
+        st.info("Pick a target and one candidate, then scan. The pocket is "
+                "scored substitution by substitution, worst first.")
     else:
         st.markdown(f'<div class="tr-foot">{result["summary"]}</div>',
                     unsafe_allow_html=True)
-        st.markdown(matrix.matrix_html(result), unsafe_allow_html=True)
+        st.markdown(ranking.ranking_html(result), unsafe_allow_html=True)
+
+
+# ---------- the CSV and the residue context, filled now that focus is known ----------
+with download_slot:
+    if result:
+        import csv
+        import io
+
+        buf = io.StringIO()
+        rows = service.export_rows(result)
+        w = csv.DictWriter(buf, fieldnames=service.EXPORT_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+        st.download_button(
+            f"Download {len(rows)} rows (CSV)", buf.getvalue(),
+            file_name=service.export_filename(result), mime="text/csv",
+            width="stretch",
+            help="Every number behind the ranking, one row per substitution.")
+
+        # The whole result, for anyone who wants to check a number rather than
+        # take it on trust. Small enough to show in full now that each row
+        # carries only the evidence fields its sentence and the CSV need.
+        with st.expander("Evidence"):
+            st.json(result)
+
+with context_slot:
+    if result and focus:
+        st.markdown(
+            ranking.context_html(
+                focus["position"],
+                get_context(result["target"], focus["position"]),
+                get_variant(result["target"], focus["from"],
+                            focus["position"], focus["to"])),
+            unsafe_allow_html=True)
 
 
 # ---------- 4. why so few survive the filter ----------
@@ -171,7 +212,7 @@ with scatter_panel:
 
 # ---------- 5. pocket-wide risk ----------
 with strip_panel:
-    if not result or not shown:
+    if not result:
         theme.step(5, "Pocket-wide risk")
         st.markdown(
             f'<div style="height:90px;border-radius:8px;border:1px dashed {theme.LINE};'
@@ -180,8 +221,8 @@ with strip_panel:
             f'Every substitution at every pocket residue, once you scan</div>',
             unsafe_allow_html=True)
     else:
-        theme.step(5, f"Pocket-wide risk for {shown.title()} · hover any cell")
-        grid = get_grid(target, shown, tuple(result["drugs"]))
+        theme.step(5, f"Pocket-wide risk for {shown.title()} &middot; hover any cell")
+        grid = get_grid(result["target"], shown)
         sel = (focus["position"], focus["to"]) if focus else None
         st.plotly_chart(heatmap.risk_heatmap(grid, selected=sel, height=140),
                         width="stretch", config={"displayModeBar": False})

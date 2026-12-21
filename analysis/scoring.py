@@ -6,16 +6,23 @@ Two axes, multiplied:
 
     disruption   = contact_weight x property_change x anchor_factor
                    (drug-specific, recomputed for every drug)
-    reachability = how many DNA base changes the substitution needs
-                   (drug-independent, computed once per protein)
+    reachability = codon_distance x viability
+                   (drug-independent, computed once per protein:
+                    can DNA produce it, and is the result still a live kinase?)
 
 Either axis near zero sends the risk to zero, which is the point: a
 substitution that would destroy the drug but needs three base changes at once
-is not a resistance route anyone will meet.
+is not a resistance route anyone will meet, and neither is one that leaves a
+kinase that cannot catalyse.
+
+Both reachability components are assembled in service._matrix_for and arrive
+here as one `factor`, so this module never needs to know about codons or
+catalytic motifs. See analysis/reachability.py and analysis/viability.py.
 
 There is deliberately no AlphaMissense term in either axis. We tested it as a
 tolerance prior on EGFR and it failed: see analysis/tolerance.py for the
-evidence. It is shown in the UI as context only.
+evidence. It is reported in the UI as per-position context, never multiplied
+into a score.
 
 Every constant below is hand-set from structural reasoning, not fitted. They
 are gathered at the top so they are easy to find, change and argue about.
@@ -143,48 +150,15 @@ def vulnerability(cx, pos, alt, covalent_residue=None, cutoff=4.0):
             "ref": ref, "pos": pos, "alt": alt,
             "contact": {"distance": dist, "atoms": atoms, "part": part,
                         "in_contact": info is not None, "weight": round(cw, 3)},
-            "substitution": {"disruption": feats["disruption"], "notes": feats["notes"]},
+            # volume_change is carried because explain.describe_cell reads it to
+            # say how much bulk a swap adds or removes. Without it that clause
+            # silently never fired.
+            "substitution": {"disruption": feats["disruption"],
+                             "volume_change": feats["volume_change"],
+                             "notes": feats["notes"]},
             "anchor": {"covalent_residue": covalent_residue,
                        "factor": anchor, "direct_hit": covalent_hit},
             "notes": feats["notes"]}
-
-
-def rank_drugs(complexes, pos, alt, cutoff=4.0):
-    """Rank drugs against one mutation, least vulnerable first.
-
-    complexes: {drug_name: (cx, covalent_residue)}
-    Returns a list ordered best-to-worst, each entry carrying its evidence.
-    """
-    out = []
-    for drug, (cx, covalent) in complexes.items():
-        v = vulnerability(cx, pos, alt, covalent, cutoff)
-        out.append({"drug": drug, **v})
-
-    # unknowns sort last; otherwise lowest vulnerability first
-    out.sort(key=lambda r: (r["score"] is None, r["score"] or 0))
-    for i, r in enumerate(out, 1):
-        r["order"] = i
-    return out
-
-
-def scan_drug(cx, covalent_residue=None, cutoff=4.0, alphabet="ACDEFGHIKLMNPQRSTVWY"):
-    """Every substitution at every pocket residue, ranked by vulnerability.
-
-    This is scan mode: for one drug, which mutations are the likeliest
-    resistance routes? Returns the highest-scoring first.
-    """
-    results = []
-    for pos in contact_map(cx, cutoff):
-        res = residue_at(cx, pos)
-        ref = one_letter(res)
-        for alt in alphabet:
-            if alt == ref:
-                continue
-            v = vulnerability(cx, pos, alt, covalent_residue, cutoff)
-            if v["score"] is not None:
-                results.append(v)
-    results.sort(key=lambda r: -r["score"])
-    return results
 
 
 # ---------------------------------------------------------------------------
@@ -280,37 +254,3 @@ def scan_matrix(complexes, reach_for, cutoff=4.0, alphabet=ALPHABET):
 
     mutations.sort(key=lambda m: (-m["breaks"], -m["worst_risk"]))
     return {"drugs": drugs, "positions": positions, "mutations": mutations}
-
-
-def verdicts(mutations, drugs):
-    """Turn the matrix columns into a candidate ranking.
-
-    A candidate is judged by how many of the scanned mutations break it, with
-    the total risk it carries as the tie-break. Fewest breaks ranks first.
-    """
-    out = []
-    for drug in drugs:
-        cells = [m["by_drug"].get(drug, {}) for m in mutations]
-        breaks = sum(c.get("label") == "broken" for c in cells)
-        weakened = sum(c.get("label") == "weakened" for c in cells)
-        total = sum(c.get("risk") or 0 for c in cells)
-        out.append({"drug": drug, "breaks": breaks, "weakened": weakened,
-                    "total_risk": round(total, 3)})
-
-    out.sort(key=lambda r: (r["breaks"], r["total_risk"]))
-    for i, r in enumerate(out, 1):
-        r["rank"] = i
-    return out
-
-
-def program_risk(mutations, drugs):
-    """Mutations that break EVERY candidate: a shared escape route.
-
-    The most valuable thing the matrix can say. If one reachable substitution
-    defeats the whole series, the answer is a different chemotype, not a
-    better analogue, and no amount of ranking the candidates will show it.
-    """
-    if len(drugs) < 2:
-        return []
-    return [m["name"] for m in mutations
-            if all(m["by_drug"].get(d, {}).get("label") == "broken" for d in drugs)]

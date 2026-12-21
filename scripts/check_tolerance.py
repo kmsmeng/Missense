@@ -129,8 +129,11 @@ b) A RELATIVE signal does exist. Among pocket substitutions only, the known
 c) For drug ranking it is INERT. The factor depends only on the mutation, so
    it is identical across drugs and cancels out of the ordering.
 
-DECISION: dropped as a scoring factor. AlphaMissense stays in the tool as the
-heatmap and as position context, where it is informative and honest. Revisit
-(b) for scan mode only, with a cited, independently chosen mutation list.
+DECISION: dropped as a scoring factor. AlphaMissense stays in the tool as
+per-position context beside the selected residue, where it is informative and
+honest. It is NOT the pocket heatmap: that is coloured by combined risk, because
+tolerance colouring inverted the reading (a pale cell meant "the protein
+tolerates this", which is the dangerous case). Revisit (b) for scan mode only,
+with a cited, independently chosen mutation list.
 """)
 print("=" * 70)
