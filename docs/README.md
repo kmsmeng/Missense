@@ -104,6 +104,12 @@ under-scored by this one. Read the in-pocket figure (4 of 13) for how the
 score models (steric gatekeeper, covalent anchor). One target hid the boundary;
 two revealed it. See `METHODS.md` §3a.
 
+## Writing the paper
+
+`PAPER_SKELETON.md` — section-by-section skeleton with, for each part, what to
+write, which of our numbers support it and where they live, and what not to
+claim. Written to be filled in by hand.
+
 ## The baseline, and what it says
 
 Every score here is compared against the simplest alternative: **how close is
