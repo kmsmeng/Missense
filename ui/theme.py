@@ -127,6 +127,13 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer {{
 }}
 .tr-lim {{ margin-top: 0.25rem; }}
 
+/* the same mutation under the field's own numbering, beside ours */
+.rk-alt {{
+    font-size: 0.72rem; color: {MUTED}; font-weight: 500;
+    border: 1px solid {LINE}; border-radius: 4px; padding: 0.02rem 0.3rem;
+    margin-left: -0.15rem; white-space: nowrap;
+}}
+
 /* --- the funnel, inside the dark bar --- */
 .fn {{
     display: flex; align-items: center; gap: 0.75rem;

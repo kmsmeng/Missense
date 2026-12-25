@@ -1,6 +1,7 @@
 # Methods
 
-The method as implemented on 2026-12-20, at commit `a2cadce`. Every constant is
+The method as implemented on 2026-12-25, after EXP-008. The last committed state
+is `78b4061`; the third target is applied in the working tree. Every constant is
 listed with where it lives and why it has the value it has. Nothing here is
 fitted to data; all of it is hand-set from structural reasoning, which is the
 single most important caveat about the whole method.
@@ -15,11 +16,29 @@ with no external support.
 ## 1. Inputs
 
 ### 1.1 Target definition
-One target per entry, defined by a UniProt accession and a MANE Select
-transcript. EGFR is P00533 with ENST00000275493. The transcript's coding
-sequence is checked to translate to exactly the 1210-residue P00533 sequence
-before it is used; if it does not, the run is refused rather than reading
-codons from the wrong frame. **[verified]**
+One target per entry, defined by a UniProt accession and a coding sequence.
+
+| Target | UniProt | Length | Coding sequence | Source |
+|---|---|---|---|---|
+| EGFR | P00533 | 1210 aa | ENST00000275493 (MANE Select) | Ensembl |
+| ABL1 | P00519 | 1130 aa | ENST00000318560 (MANE Select, isoform 1a) | Ensembl |
+| RpoB | P9WGY9 | 1178 aa | CCP43410.1 | ENA |
+
+The coding sequence is checked to translate to exactly the UniProt sequence
+before it is used; if it does not, the run is refused rather than reading codons
+from the wrong frame. **[verified]**
+
+RpoB is the one target where the check does not start at residue 1. The
+*M. tuberculosis* H37Rv gene annotation uses an alternative start codon six
+residues downstream of the one UniProt chose — UniProt flags the EMBL entry
+`ALT_INIT` — so `CCP43410.1` is 1172 codons covering UniProt residues 7–1178.
+It is accepted with `cds_offset: 6`, which validates the translation against
+`sequence[6:]` and pads the first six positions with `NNN`. Those six positions
+then have no codon, and `reachability()` returns `None` for them rather than a
+guessed codon distance. Zero mismatches across all 1172 aligned residues.
+**[verified]** The wrong accession for this gene, `AAA21416.1`, translates to
+1177 aa with mismatches throughout — a different strain — and the translation
+check rejects it, which is the check doing its job.
 
 ### 1.2 Drug definition
 One co-crystal structure per drug, curated by hand from RCSB:
@@ -29,9 +48,24 @@ One co-crystal structure per drug, curated by hand from RCSB:
 | erlotinib | 1M17 | AQ4 | 2.6 Å | — |
 | gefitinib | 4WKQ | IRE | 1.85 Å | — |
 | osimertinib | 6JXT | YY3 | 2.3 Å | C797 |
+| imatinib | 1IEP | STI | 2.1 Å | — |
+| rifampicin | 5UHC | RFP | 3.8 Å | — |
 
-All three are wild-type EGFR, so every drug is tested against the same
-unmutated pocket. **[verified]**
+All five structures are of the wild-type protein, so every drug is tested
+against the same unmutated pocket for its target. **[verified]**
+
+**5UHC is the resolution outlier and it shows.** At 3.796 Å it is more than a
+full ångström worse than anything else here, and side-chain positions at that
+resolution are substantially less certain than backbone. This is not a
+theoretical caveat: see §3a, where RpoB H445 buries only 3.5 Å² at 3.42 Å from
+rifampicin — a histidine that close burying that little means its side chain is
+modelled pointing away from the drug — and six of its seven catalogue variants
+are missed as a result. It was chosen because it is the best available
+rifampicin-bound *M. tuberculosis* transcription complex; the alternatives are
+worse (5UH6 3.837 Å, 5UHB 4.29 Å). **[verified]** 5UHC is an eight-chain
+~400 kDa initiation complex; chain C is the one that maps to P9WGY9, and the
+existing chain-selection code found it without a special case, matching
+1126 of 1126 observed residues at offset 0 with zero mismatches. **[verified]**
 
 ### 1.3 Residue numbering
 PDB files number residues however the depositor chose; 1M17 counts from the
@@ -44,6 +78,29 @@ mismatches in that audit rather than silently corrupting the output.
 
 Covalent bonds are read from the mmCIF `_struct_conn` table (`covale` rows),
 not assumed from the drug's chemistry. **[verified]**
+
+#### 1.3a Literature numbering
+
+Internal consistency is not enough when the field that would check the output
+counts differently. RpoB is the case: **one residue has three names.**
+
+| Ruler | Name | Who uses it |
+|---|---|---|
+| *E. coli* RNAP | S531L | older literature, by historical convention |
+| H37Rv `rpoB` | **S450L** | the WHO catalogue and every TB lab |
+| UniProt P9WGY9 | S456L | what APOLLO computes in |
+
+UniProt starts six residues earlier than the H37Rv annotation (§1.1), so the
+clinical name is always ours minus 6. The offset was **derived, not assumed**: a
+±30 sweep against eight positions named in the literature found that **+6 matches
+all eight and no other shift matches any**. **[verified]** Before the correction
+only 2 of 8 key positions appeared to be drug contacts; after it, 7 of 8.
+
+Targets may therefore declare `literature_offset` and `literature_numbering`.
+UniProt stays the single internal ruler — nothing downstream changes — but every
+ranked row and every CSV row additionally carries the literature name, so correct
+output does not look wrong to the only people able to check it. Targets with no
+second convention (EGFR, ABL1) declare no offset and show one name.
 
 ---
 
@@ -283,6 +340,17 @@ kinase domain, yields nothing — the detector abstains, `viability_factor` is 1
 everywhere, and the axis is simply absent rather than wrong. This is most of the
 targeted-therapy resistance problem, not all of drug resistance.
 
+**That abstention has now fired on a real target.** RpoB is a bacterial RNA
+polymerase subunit with no kinase domain at all. The detector returned nothing,
+`viability_factor` is 1.0 at all 323 scored substitutions, and **0 positions were
+discounted**. Designed-in abstention and observed abstention are different
+claims, and until EXP-008 only the first was true here. **[verified, EXP-008]**
+The consequence is also real rather than cosmetic: on RpoB the reachability axis
+reduces to codon distance alone, so nothing in the score asks whether the mutant
+polymerase still transcribes. For *this* target that gap is partly covered from
+outside the method — the WHO catalogue only grades mutations seen in clinical
+isolates, which are by construction viable — but the method itself is silent.
+
 #### Planned: a protein language model
 
 Motif detection answers a narrow question — is this residue part of the
@@ -333,12 +401,28 @@ AlphaMissense calls 402 of 418 pocket substitutions damaging, which cannot
 rank. It is displayed as per-position context in the UI and never multiplied
 into a score. Reasoning preserved in `analysis/tolerance.py`. **[verified]**
 
+It also has no coverage outside the human proteome. AlphaMissense DB returns no
+`amAnnotationsUrl` for P9WGY9, because AlphaMissense is trained on and predicts
+for human variants only. The lookup now **abstains** — caching the absence and
+returning `None`, with every consumer guarding on it — rather than raising. This
+was a genuine bug the third target exposed: before the fix, opening any RpoB
+position crashed the page. **[verified, EXP-008]**
+
+**Hydrogen bonding.** Not in the score, and the clearest known cost of leaving it
+out. The score measures *buried surface area*, which is a good proxy for packing
+and a poor one for a single directional polar contact. RpoB S450 hydrogen-bonds
+to rifampicin and is the closest residue in the entire pocket at 2.43 Å, yet it
+buries only 12.2 Å² because serine is small — so S450L, the single mutation
+behind roughly 70% of clinical rifampicin resistance, is flagged but ranks **26**.
+Nothing about the structure or its resolution explains that; the missing term
+does. **[verified, EXP-008]**
+
 ---
 
 ## 3a. Scope: what this method can and cannot reach
 
-Established by adding a second target (EXP-006), and the most important single
-statement in this document.
+Established by adding a second target (EXP-006), tested prospectively by adding
+a third (EXP-008), and the most important single statement in this document.
 
 APOLLO prioritises substitutions that break a drug **by disrupting a contact the
 drug makes**. Where resistance works that way it finds it: EGFR T790M (a
@@ -352,6 +436,33 @@ The measurement:
 |---|---|---|---|
 | EGFR / osimertinib | 40 well-powered DMS variants at pocket positions | — | precision 0.80 (n = 5) |
 | ABL1 / imatinib | 89 published imatinib-insensitive mutations | 13 of 89 | **4 of 89**, or **4 of 13** in-pocket |
+| RpoB / rifampicin | 25 WHO high-confidence rifampicin mutations | **22 of 25** | **13 of 25**, or **13 of 22** in-pocket |
+
+The RpoB row is the one **pre-stated prediction** in this document that was
+tested rather than explained after the fact. The scope claim says the method
+reaches resistance that works by breaking a drug contact. Rifampicin resistance
+is overwhelmingly of that kind — the mutations cluster in a 27-codon stretch of
+the gene, the rifampicin resistance-determining region (RRDR, H37Rv 426–452),
+which is the drug's binding site. So the prediction was: same code, same
+constants, much higher in-contact fraction than ABL1. **88% against 15%**, and
+conditional recall 0.59 against 0.31. **[verified, EXP-008]** Pocket selection
+independently recovered the RRDR: 11 of the 17 contact residues fall inside it.
+
+**What that row is not.** It is evidence about *scope* — that this target's
+resistance is the kind a contact model can see — and not evidence that the
+scoring works. There is no baseline figure for RpoB and no continuous
+measurement to correlate against, so limitation 3 in §4 stands unchanged. The two informative
+failures are H445 (§1.2, a resolution artefact) and S450L (§3, the missing
+hydrogen-bond term), and the second of those is a scoring failure on a mutation
+the method *can* see, which is the only kind that counts against it.
+
+**The negative class exists for this target and is not yet used.** The same WHO
+catalogue grades **107 mutations as consistent with susceptibility**. ABL1 had
+no negative class at all, which is why EXP-006 could only measure recall. With
+graded resistant and susceptible mutations at overlapping positions, the open
+question from EXP-007 — does the score *separate* them, and does it beat plain
+distance at separating them — becomes answerable. That is the highest-value
+unused dataset in the project.
 
 76 of the 89 ABL1 mutations lie outside the 4.0 Å contact set, several 9–17 Å
 from imatinib. They are not weakly scored, they are **unscoreable**: imatinib
@@ -397,9 +508,16 @@ Mechanisms outside scope, in rough order of how much they cost:
    the largest route in our own flagship case is out of scope. **[verified]**
 2. **No fitted constants.** Every number is hand-set. Thresholds do not
    correspond to measured probabilities.
-3. **The ranking is unvalidated.** Pocket selection has measurable signal;
-   the ordering within the pocket does not, on the data available. See
-   `experiments/EXP-002`.
+3. **The ranking is unvalidated, and loses to a one-line baseline.** Pocket
+   selection has measurable signal; the ordering within the pocket does not, on
+   the data available. Worse, on the reachable subset of the benchmark a ruler
+   that scores purely by distance to the drug (Spearman +0.171) and one that
+   counts contacting atoms (+0.202) both beat the full score (−0.040). At
+   n = 34 nothing is significant, the baselines included — the fair statement is
+   that **nothing tested shows a reliable relationship, and the simplest
+   baseline does at least as well as everything built on top of it**. No
+   constant was changed in response. See `experiments/EXP-002` and
+   `experiments/EXP-007`. **[verified]**
 4. **No folding-stability term.** `viability.py` catches dead-by-no-catalysis
    at four positions and is blind to dead-by-not-folding anywhere.
 5. **8 Å hard cutoff.** Second-shell and allosteric resistance sites beyond the
@@ -407,8 +525,21 @@ Mechanisms outside scope, in rough order of how much they cost:
    benchmark fall outside it.
 6. **Direction-blind property term.** Volume and hydropathy changes are
    absolute magnitudes.
-7. **Single target.** Everything is EGFR; nothing demonstrates the pipeline
-   generalises.
+7. **Three targets, two of them human kinases.** EGFR, ABL1 and RpoB run
+   through the same code with the same constants, and RpoB is deliberately far
+   from the other two — a bacterial RNA polymerase, a non-kinase, a
+   non-eukaryote, a non-ATP-competitive drug. That is enough to show the
+   pipeline is not EGFR-specific. It is not enough to characterise it: three
+   targets and five drugs is a demonstration, not a survey.
+8. **No hydrogen-bond or electrostatic term.** The score reads buried surface
+   area and physicochemical difference; a directional polar contact lost by
+   mutation is invisible to it. RpoB S450L is the demonstrated cost (§3).
+9. **Structure quality is assumed, not assessed.** Nothing in the code looks at
+   resolution, B-factors or occupancy. At 3.8 Å, RpoB H445 is modelled with its
+   side chain pointing away from rifampicin and is scored as a weak contact on
+   that basis; six of its seven catalogue variants are missed (§1.2). The
+   method cannot currently tell "this residue does not touch the drug" from
+   "this residue's side chain is poorly resolved".
 
 ---
 
@@ -416,12 +547,28 @@ Mechanisms outside scope, in rough order of how much they cost:
 
 Python 3.13, virtual environment at `.mutenv`, run as
 `.mutenv/Scripts/python.exe` from the project root. Pinned: streamlit 1.66.1,
-plotly 7.1.0, pandas 3.1.0, biopython 1.88, requests 2.34.2.
+plotly 7.1.0, pandas 3.1.0, biopython 1.88, requests 2.34.2, numpy 2.5.4,
+kaleido (static image export). There is no matplotlib and no scipy; Spearman's
+rho is implemented by hand in `analysis/benchmark.py`.
 
 All structures and sequences are cached under `data/` after first download, so
-runs are offline and deterministic. Fourteen check scripts under `scripts/`
+runs are offline and deterministic. Sixteen check scripts under `scripts/`
 assert the invariants; `scripts/snapshot.py` freezes the full ranking with the
-constants in force.
+constants in force, and `--diff` between two snapshots is how a change is shown
+to have altered nothing it should not have (adding RpoB changed 0 rows across
+all four pre-existing target/drug pairs).
+
+Two of the checks guard documents rather than code.
+`scripts/check_equation.py` re-derives the published score equation from the
+printed constants alone — importing nothing from `analysis/scoring.py` — and
+asserts it reproduces the real scorer across all five target/drug pairs: **1,596
+substitutions, 0 mismatches, largest gap 0.00084** (the code rounds to three
+decimals). Its pair list is derived from `targets.py`, so a new target is
+covered without editing the check. `scripts/check_rpob.py`
+asserts the numbering offset, the pocket, and the WHO recall figures quoted in
+§3a. If a constant is changed and a document is not, a check fails.
+`scripts/make_figures.py` rebuilds every figure in `docs/figures/` from the live
+pipeline, so no figure is hand-drawn or stale.
 
 ---
 
@@ -488,9 +635,45 @@ abstract was checked for it. Found via PubMed.
    and both the publisher and ScienceDirect refuse automated access, so its
    table could not be read. Reference 6 supplied the equivalent table.
 
+**RpoB / rifampicin — the reference set in `scripts/check_rpob.py`**
+
+8. Walker TM, Miotto P, Köser CU, et al. "The 2021 WHO catalogue of
+   Mycobacterium tuberculosis complex mutations associated with drug
+   resistance: a genotypic analysis." *Lancet Microbe* 3(4):e265–e273, 2022.
+   [doi:10.1016/S2666-5247(21)00301-3](https://doi.org/10.1016/S2666-5247(21)00301-3) · PMID 35373160 · PMC7612554
+   — 38,215 isolates with paired whole-genome sequencing and phenotypic drug
+   susceptibility testing, from 45 countries. 15,667 mutation–drug associations
+   were computed for 13,211 unique mutations; **1,149 (7.3%) were graded
+   associated with resistance and 107 (0.7%) consistent with susceptibility**. The 25 high-confidence rifampicin mutations in
+   `check_rpob.py` are from this catalogue, in H37Rv numbering. The 107
+   susceptible-graded mutations are the **negative class this project has never
+   had** and has not yet used (§3a). **[verified]**
+
+9. Pei S, Song Z, Yang W, et al. "The catalogue of Mycobacterium tuberculosis
+   mutations associated with drug resistance to 12 drugs in China from a
+   nationwide survey: a genomic analysis." *Lancet Microbe* 5(11):100899, 2024.
+   [doi:10.1016/S2666-5247(24)00131-9](https://doi.org/10.1016/S2666-5247(24)00131-9) · PMID 39353459 · PMC11543636
+   — 9,071 isolates analysed from 70 counties across 31 Chinese provinces, with
+   mutations graded on the same five-group scheme. **Not used, recorded as the
+   obvious second dataset**: it grades mutations independently of reference 8,
+   so agreement between the two is a check on the reference set rather than on
+   this method. 33 of 34 of its group-1 mutations also appear in groups 1 or 2
+   of the WHO catalogue. **[verified]**
+
+10. Lin W, Mandal S, Degen D, et al. "Structural Basis of Mycobacterium
+   tuberculosis Transcription and Transcription Inhibition." *Mol Cell*
+   66(2):169–179.e8, 2017.
+   [doi:10.1016/j.molcel.2017.03.001](https://doi.org/10.1016/j.molcel.2017.03.001) · PMID 28392175 · PMC5438085
+   — PDB 5UHC and the rest of the series. The abstract gives the resolution
+   range as **3.8–4.4 Å**, which is the source of the resolution caveat in §1.2,
+   and establishes that rifampicin works by **steric occlusion** blocking
+   extension of the RNA rather than by competing at the catalytic site — a
+   mechanism of exactly the contact-disrupting kind §3a says this method can
+   reach. **[verified]**
+
 **Structures**
 
-8. Nagar B, Bornmann WG, Pellicena P, et al. "Crystal structures of the kinase
+11. Nagar B, Bornmann WG, Pellicena P, et al. "Crystal structures of the kinase
    domain of c-Abl in complex with the small molecule inhibitors PD173955 and
    imatinib (STI-571)." *Cancer Res* 62(15):4236–43, 2002. — PDB 1IEP.
    *(Citation recorded from the structure's deposition; not independently
@@ -498,7 +681,7 @@ abstract was checked for it. Found via PubMed.
 
 **Scales and methods**
 
-9. Tien MZ, Meyer AG, Sydykova DK, et al. "Maximum allowed solvent
+12. Tien MZ, Meyer AG, Sydykova DK, et al. "Maximum allowed solvent
    accessibilites of residues in proteins." *PLoS ONE* 8(11):e80635, 2013. —
    the per-residue maximum accessible surface areas in `analysis/burial.py`
    (theoretical values). *(Citation recorded as the standard source for these

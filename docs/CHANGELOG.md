@@ -8,6 +8,94 @@ Format: date — what changed — measured effect — reference.
 
 ---
 
+## 2026-12-25 — Documentation brought in line with the third target *(no score change)*
+
+Code was finished first; the documents lagged, and `METHODS.md` was the worst of
+them — it still said *"Single target. Everything is EGFR."*
+
+- `METHODS.md` §1.1 now lists all three targets with their coding sequences, and
+  documents the RpoB `ALT_INIT` start-codon offset and the `NNN` padding it
+  produces. §1.2 lists all five structures and states the 3.8 Å caveat where it
+  belongs. New §1.3a covers literature numbering and the three rulers.
+- §2.5 records that the non-kinase abstention has now **fired on a real target**
+  (0 of 323 RpoB substitutions discounted), which is a different claim from
+  having designed it to abstain.
+- §3 adds the AlphaMissense human-only abstention and the **missing
+  hydrogen-bond term**, with S450L as the measured cost.
+- §3a adds the RpoB row to the scope table, and states plainly that it is
+  evidence about *scope*, not evidence that the scoring works.
+- §4 limitation 3 now carries the EXP-007 baseline numbers instead of only
+  pointing at EXP-002; limitation 7 is rewritten from "single target"; new
+  limitations 8 (no hydrogen-bond term) and 9 (structure quality not assessed).
+- §6 adds the WHO catalogue, the China-wide catalogue, and the 5UHC structure
+  paper. The second of those was initially written up as "the second edition of
+  the WHO catalogue" and is not — it is an independent nationwide survey. Caught
+  by checking it against PubMed rather than from memory.
+- Project-root `README.md`: three targets, the real module list, all 16 check
+  scripts, and a Limits section that leads with the baseline result.
+
+**`scripts/check_equation.py` had stopped covering the newest target.** Its pair
+list was written by hand and still named four pairs, so RpoB was never compared
+against the documented equation. The list is now derived from `targets.py`. The
+equation holds on RpoB too: **1,596 substitutions, 0 mismatches, largest gap
+0.00084** (was 1,273 across four pairs).
+
+All 16 checks pass. No constant was touched, so no snapshot was taken.
+
+---
+
+## 2026-12-25 — Third target: M. tuberculosis RpoB / rifampicin
+
+The first target that is neither human nor a kinase.
+
+**Why it was chosen:** EXP-006 showed imatinib resistance is mostly
+conformational, which a contact model cannot see. Rifampicin is the opposite -
+it sits in a pocket on RpoB and its resistance mutations line that pocket. If
+the method is right about anything it should be right here, so the direction of
+the result was predicted before running it.
+
+**Numbering was the trap, and it has three rulers.** The same residue is S531L
+(E. coli), **S450L (H37Rv, what every TB lab says)** and S456L (UniProt, what we
+compute in). UniProt starts six residues earlier because the gene has an
+alternative start codon. Verified at +6 against eight literature positions.
+UniProt stays our internal ruler; every ranked row and CSV row now also carries
+the H37Rv name.
+
+**Result, against the 2021 WHO catalogue:**
+
+| | RpoB / rifampicin | ABL1 / imatinib |
+|---|---|---|
+| inside the contact zone | **22 of 25 (88%)** | 13 of 89 (15%) |
+| flagged | 13 (0.52) | 4 (0.04) |
+| flagged among those scored | **0.59** | 0.31 |
+
+**Two real failures, both informative:**
+
+- **H445** - six of seven catalogue variants missed. It buries only 3.5 A2 at
+  3.42 A, so its side chain is modelled pointing away from the drug. At 3.8 A
+  resolution that is the least certain thing in the structure. First time a
+  structure's quality has visibly changed our answer.
+- **S450L** - flagged, but rank 26, for the mutation behind ~70% of clinical
+  rifampicin resistance. It is the closest residue in the pocket (2.43 A) and
+  buries just 12.2 A2 because serine is tiny. **S450 makes a hydrogen bond to
+  rifampicin and we have no hydrogen-bond term at all.** The clearest case yet
+  for adding one.
+
+**Two features correctly went quiet**, both for the first time: the viability
+filter found no kinase motifs and discounted nothing, and AlphaMissense (human
+proteome only) now abstains instead of raising.
+
+**This is not evidence the scoring works** - only that the method's scope fits
+this target. No baseline has been run here. The catalogue's 107 mutations graded
+*consistent with susceptibility* are a negative class, the thing ABL1 lacked,
+and using them is the most valuable unused dataset we have.
+
+**Measured effect on existing targets: none.** 0 rows changed across all four
+previous pairs.
+
+-> `experiments/EXP-008-third-target-rpob.md`,
+snapshot `snapshots/2026-12-25-third-target-rpob`
+
 ## 2026-12-21 — Distance baseline added to the benchmark *(no score change)*
 
 The benchmark had been comparing each new version of the score against the
@@ -330,5 +418,7 @@ Carried forward so they are not rediscovered. See `METHODS.md` for detail.
 | Thresholds 0.15 / 0.30 uncalibrated | `scoring.py` | Hand-set; correspond to no measured probability. |
 | 4.0 Å contact cutoff may be too tight | `contacts.py` | T790 is not in osimertinib's contact set, so T790I scores as out-of-pocket. |
 | **Score not shown to beat distance alone** | the whole score | **Inside the pocket, our ranking is not demonstrably better than sorting by proximity** (reachable row, n = 34). Pocket *selection* still has signal. Any future change must beat both baselines, now enforced by the benchmark report. EXP-007. |
+| **No hydrogen-bond term** | `property_change` | S450L, behind ~70% of rifampicin resistance, ranks 26th: it is the closest residue in the pocket but buries only 12.2 A2, and its hydrogen bond to the drug is invisible to an area-based model. EXP-008. |
+| **Structure resolution is not accounted for** | `burial.py` | `AREA_FULL=40` was set from 1.85-2.6 A EGFR structures. RpoB's is 3.8 A, where side-chain orientation is least certain - and H445's missed variants trace exactly to that. EXP-008. |
 | **No conformational term** | the whole method | **The principal limitation.** 15 of 21 clinical imatinib-resistance mutations lie 9–17 Å from the drug and act by shifting the DFG-out/DFG-in equilibrium. Unscoreable by a contact model at any cutoff. EXP-006. |
-| ~~Tool presents itself as general in the UI~~ | ~~`triage.py`~~ | **Resolved 2026-12-21** — scope statement now shown under the ranked list. `README.md` (the project root one, not `docs/`) still describes the tool in general terms. |
+| ~~Tool presents itself as general in the UI~~ | ~~`triage.py`~~ | **Resolved 2026-12-21** — scope statement now shown under the ranked list. The project-root `README.md` was brought in line 2026-12-25: three targets, the baseline result, and the missing hydrogen-bond and resolution terms are now stated there too. |

@@ -60,9 +60,18 @@ def fetch_scores(uniprot):
         # AlphaFold DB's prediction record links to the AlphaMissense file
         r = requests.get(f"https://alphafold.ebi.ac.uk/api/prediction/{uniprot}", timeout=15)
         r.raise_for_status()
-        url = r.json()[0].get("amAnnotationsUrl")
+        payload = r.json()
+        url = payload[0].get("amAnnotationsUrl") if payload else None
         if not url:
-            raise ValueError(f"no AlphaMissense data for {uniprot}")
+            # AlphaMissense covers the human proteome and nothing else, so a
+            # bacterial target lands here by design rather than by failure.
+            # Cached as None so the panel abstains quietly instead of raising
+            # on every repaint - the UI already renders "no prediction".
+            #
+            # This is the correct answer for M. tuberculosis rpoB, not a
+            # degraded one: there is no AlphaMissense prediction to show.
+            _cache[uniprot] = None
+            return None
         download(url, path, must_contain="protein_variant")
 
     df = pd.read_csv(path)
@@ -79,6 +88,8 @@ def lookup(uniprot, ref, pos, alt):
     Returned as context only. Nothing in scoring.py reads this.
     """
     df = fetch_scores(uniprot)
+    if df is None:
+        return None
     row = df[df["protein_variant"] == f"{ref}{pos}{alt}"]
     if row.empty:
         return None
@@ -97,6 +108,8 @@ def position_summary(uniprot, pos):
     true of most drug-pocket residues.
     """
     df = fetch_scores(uniprot)
+    if df is None:
+        return None
     sub = df[df["pos"] == pos]
     if sub.empty:
         return None
@@ -120,6 +133,8 @@ def matrix(uniprot, aa_order=None):
     column per position, and the original residue at each position.
     """
     df = fetch_scores(uniprot)
+    if df is None:
+        return None, None
     m = df.pivot(index="alt", columns="pos", values="am_pathogenicity")
     if aa_order:
         m = m.reindex(list(aa_order))

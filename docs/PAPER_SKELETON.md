@@ -58,12 +58,16 @@ lot more evidence first.
 **Write it in this order, one or two sentences each:**
 
 1. The problem — resistance mutations appear faster than they can be tested.
-2. What we did — built a structural score, tested it on two targets against
-   measured and clinical data.
+2. What we did — built a structural score, tested it on three targets (two
+   human kinases and a bacterial RNA polymerase) against measured and clinical
+   data.
 3. The positive result — pocket selection works (75% vs 58%).
 4. The negative result — only 13 of 89 clinical imatinib-resistance mutations
    are even inside the drug's contact zone; and inside the pocket our score did
    not beat simple distance.
+5. The boundary, stated as a prediction that held — where resistance *is*
+   contact-based, the same code reaches 22 of 25 (RpoB/rifampicin). The method
+   has a scope, and the scope is testable.
 5. The interpretation — EGFR's resistance happens to be the kind this method
    models, so testing on EGFR alone hides the boundary.
 6. What follows — the limits of contact-based scoring, and where the next gain
@@ -261,7 +265,12 @@ these already:
 
 - Small samples everywhere — 40 DMS measurements, 34 reachable, 13 in-pocket
   ABL1. **Say this first and say it clearly.**
-- Two targets, one protein family. Nothing tested outside protein kinases.
+- Three targets, five drugs. One of the three is outside protein kinases, which
+  shows the pipeline is not EGFR-specific; it does not characterise it.
+- No hydrogen-bond term. RpoB S450L — ~70% of clinical rifampicin resistance —
+  is flagged but ranks 26 because of it. **The clearest single missing term.**
+- Structure quality is never assessed. At 3.8 Å, RpoB H445's side chain is
+  modelled away from the drug and 6 of 7 of its catalogue variants are missed.
 - One drug for ABL1. The other TKIs have published spectra we haven't tested.
 - Many constants are hand-set judgement, not fitted or measured.
 - Burial is measured on the wild-type residue; the mutant's own shape is not

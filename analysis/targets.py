@@ -62,6 +62,60 @@ TARGETS = {
             },
         },
     },
+    "RPOB": {
+        "name": "RNA polymerase beta subunit (M. tuberculosis)",
+        "uniprot": "P9WGY9",
+        # Not a kinase, and not human. This is the target that tests whether
+        # anything here generalises past the one fold family everything else
+        # was built on. Two things correctly go quiet on it: motifs.py finds
+        # no kinase motifs so the viability filter abstains, and AlphaMissense
+        # has no bacterial predictions so the tolerance panel has nothing.
+        #
+        # NUMBERING IS THE TRAP ON THIS TARGET, worse than ABL1's.
+        #
+        # The entire TB literature - and the WHO catalogue - numbers rpoB from
+        # the H37Rv genome annotation, where the famous mutation is S450L.
+        # UniProt P9WGY9 starts SIX residues earlier, so the same residue is
+        # S456 here. The gene has an alternative start codon and UniProt flags
+        # the H37Rv entry ALT_INIT; that is the whole story.
+        #
+        # Older papers add a third numbering: E. coli rpoB, where the same
+        # residue is S531. So one mutation has three names - S531L, S450L and
+        # S456L - and only the middle one is what a TB lab will say.
+        #
+        # We keep UniProt numbering internally, because every other module
+        # assumes it. `literature_offset` converts for display only.
+        "transcript": "CCP43410.1",   # H37Rv rpoB CDS, via ENA
+        "cds_source": "ena",
+        # The CDS begins at UniProt residue 7. Checked: it is 3519 nt and
+        # translates to exactly P9WGY9[6:], 1172 residues, zero mismatches.
+        # Positions 1-6 therefore have no codon and report no reachability,
+        # which is true rather than convenient - they are nowhere near the
+        # pocket, which starts at 434.
+        "cds_offset": 6,
+        # add to a UniProt position to get the number a TB paper would print
+        "literature_offset": -6,
+        "literature_numbering": "H37Rv rpoB (WHO catalogue)",
+        "drugs": {
+            "rifampicin": {
+                "pdb": "5UHC",       # M. tuberculosis transcription initiation
+                                     # complex + rifampicin, 3.8 A (Lin et al.
+                                     # 2017). Chain C is rpoB and matches
+                                     # P9WGY9 1:1, offset 0, 1126/1126.
+                                     #
+                                     # 3.8 A is LOW for what we do with it. The
+                                     # EGFR structures are 1.85-2.6 A. Side
+                                     # chain positions - and so buried area,
+                                     # which AREA_FULL=40 was set from - are
+                                     # less certain here. RNA polymerase is a
+                                     # 400 kDa complex, so this is the regime
+                                     # the field works in, not a bad structure.
+                                     # Flagged in EXP-008 rather than hidden.
+                "ligand": "RFP",     # rifampicin's code in the PDB
+                "covalent_residue": None,   # rifampicin is not covalent
+            },
+        },
+    },
 }
 
 # Residues where a structure legitimately disagrees with UniProt, with the

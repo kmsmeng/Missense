@@ -77,27 +77,53 @@ def translate(cds):
     return "".join(out)
 
 
-def fetch_cds(transcript, sequence):
+# Where a coding sequence can be downloaded from. Ensembl serves the human
+# MANE transcripts; ENA serves bacterial CDSs by their EMBL protein id, which
+# is how M. tuberculosis arrives (it is not in the Ensembl endpoint above).
+CDS_SOURCES = {
+    "ensembl": ("https://rest.ensembl.org/sequence/id/{id}"
+                "?type=cds;content-type=text/x-fasta"),
+    "ena": "https://www.ebi.ac.uk/ena/browser/api/fasta/{id}",
+}
+
+
+def fetch_cds(transcript, sequence, source="ensembl", offset=0):
     """The coding sequence for a transcript, downloaded once, checked, cached.
 
     `sequence` is the UniProt protein this CDS must translate to. A transcript
     that encodes a different isoform would silently shift every codon, so a
     mismatch raises instead of returning something plausible.
+
+    `offset` handles a CDS whose numbering starts later than UniProt's. The
+    only case so far is M. tuberculosis rpoB: UniProt P9WGY9 begins six
+    residues before the H37Rv genome annotation, which is the numbering the
+    whole TB literature uses. The two disagree because the gene has an
+    alternative start codon - UniProt flags the H37Rv entry ALT_INIT.
+
+    Rather than renumber the protein (every other module here assumes UniProt
+    numbering is the one ruler), the returned CDS is LEFT-PADDED with `offset`
+    codons of "NNN". Indexing then stays identical for every target, and the
+    padded positions report no codon rather than a wrong one - see
+    reachability(), which treats an N as "no coding sequence here".
     """
     path = f"{CACHE_DIR}/CDS-{transcript}.fasta"
     if not os.path.exists(path):
-        download(f"https://rest.ensembl.org/sequence/id/{transcript}"
-                 f"?type=cds;content-type=text/x-fasta", path, must_contain=">")
+        url = CDS_SOURCES[source].format(id=transcript)
+        download(url, path, must_contain=">")
     with open(path, encoding="utf-8") as f:
         cds = "".join(line.strip() for line in f if not line.startswith(">")).upper()
 
+    # The CDS covers UniProt positions offset+1 onward, so that is the slice of
+    # the protein it has to reproduce - exactly, as before.
     protein = translate(cds)
-    if protein != sequence:
+    expected = sequence[offset:]
+    if protein != expected:
         raise ValueError(
             f"{transcript} does not encode the expected protein "
-            f"({len(protein)} residues translated, {len(sequence)} expected); "
-            "it may be a different isoform.")
-    return cds
+            f"({len(protein)} residues translated, {len(expected)} expected "
+            f"at offset {offset}); it may be a different isoform.")
+
+    return "NNN" * offset + cds
 
 
 def codon_at(cds, pos):
@@ -129,6 +155,12 @@ def reachability(cds, pos, ref, alt):
     """
     codon = codon_at(cds, pos)
     if codon is None:
+        return None
+
+    # Padding from fetch_cds: this position is inside the protein but outside
+    # the coding sequence we have. Unknown, not zero - so the caller gets None
+    # and the substitution carries no reachability rather than a made-up one.
+    if "N" in codon:
         return None
 
     # the codon must actually encode the residue we were told sits here

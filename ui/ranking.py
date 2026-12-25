@@ -21,6 +21,7 @@ on colour alone. No analysis here: every number comes from analysis/service.py.
 
 import html
 
+from analysis.targets import TARGETS
 from ui import theme
 
 
@@ -81,6 +82,9 @@ def ranking_html(result, limit=None):
                 '<div class="rk-empty">No substitution in this pocket is '
                 'predicted to cost this drug its grip.</div></div></div>')
 
+    alt_label = TARGETS.get(result["target"], {}).get(
+        "literature_numbering", "literature numbering")
+
     rows = []
     for r in rows_in:
         bg, fg = theme.CELL_COLOR.get(r["label"], theme.CELL_COLOR["unknown"])
@@ -92,7 +96,14 @@ def ranking_html(result, limit=None):
             f'<div class="rk-top">'
             f'<span class="rk-n">{r["rank"]}</span>'
             f'<span class="rk-m">{html.escape(r["name"])}</span>'
-            f'<span class="chip" style="background:{chip_bg};color:{chip_fg}" '
+            # The same residue under the numbering this target's field uses.
+            # Shown next to ours, not instead of it: on rpoB a TB reader needs
+            # to see S450L to recognise the mutation at all, but the UniProt
+            # number is what every other panel and the structure viewer use.
+            + (f'<span class="rk-alt" title="{html.escape(alt_label)}">'
+               f'{html.escape(r["literature_name"])}</span>'
+               if r.get("literature_name") else '')
+            + f'<span class="chip" style="background:{chip_bg};color:{chip_fg}" '
             f'title="Needs {n} DNA base change{"s" if n > 1 else ""}">'
             f'{html.escape(r["reachability"]["label"])}</span>'
             f'<span class="rk-v" style="background:{bg};color:{fg}" '

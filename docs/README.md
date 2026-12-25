@@ -18,7 +18,7 @@ diagnoses that were confidently wrong until measured.
 | `METHODS.md` | The scoring method as it currently stands, with every constant and its justification. The source for a paper's methods section. |
 | `CHANGELOG.md` | Dated list of every change that affects a score, each pointing at its experiment entry and snapshots. |
 | `experiments/` | One file per change or investigation, successful or not. `TEMPLATE.md` is the form. |
-| `snapshots/` | Frozen rankings. One folder per snapshot, holding the complete ranking for all three drugs plus the benchmark report and the constants in force. |
+| `snapshots/` | Frozen rankings. One folder per snapshot, holding the complete ranking for every target/drug pair plus the benchmark report and the constants in force. |
 | `../ORIENTATION.md` | Plain-language walkthrough of the codebase, written while learning it. Start here if you are new. |
 | `../RESEARCH.md` | Literature review of what the 2024–2026 field recommends. Commissioned, not peer reviewed; treat claims in it as leads, and verify before acting. Two of its citations have been checked and held up. |
 
@@ -80,19 +80,29 @@ L858R mismatch.
   corrected two positions we had written down by hand. This is what lets a new
   kinase target be added without a biologist writing a table entry.
   See `experiments/EXP-004`.
+- **Both abstentions have now fired on a real target.** On RpoB the catalytic
+  detector discounts 0 of 323 substitutions and AlphaMissense returns nothing.
+  Designed to abstain and observed abstaining are different claims; until
+  EXP-008 only the first was true.
+- **The negative class exists and is unused.** The WHO catalogue grades 107
+  mutations as *consistent with susceptibility*. ABL1 had no negative class at
+  all, which is why EXP-006 could only measure recall. This is the dataset that
+  would let the EXP-007 question be answered properly, and is the single
+  highest-value thing not yet done.
 
-## Scope, after a second target
+## Scope, after a second and third target
 
 APOLLO prioritises substitutions that break a drug **by disrupting a contact the
 drug makes.** That is the claim, and it is narrower than the one the project
 started with.
 
-Measured on two targets (EXP-006):
+Measured on three targets (EXP-006, EXP-008):
 
 | target / drug | known-answer set | in contact set | flagged |
 |---|---|---|---|
 | EGFR / osimertinib | 40 DMS variants at pocket positions | — | precision 0.80 (n = 5) |
 | ABL1 / imatinib | 89 published imatinib-insensitive mutations | 13 of 89 | **4 of 89** (4 of 13 in-pocket) |
+| RpoB / rifampicin | 25 WHO high-confidence rifampicin mutations | **22 of 25** | **13 of 25** (13 of 22 in-pocket) |
 
 T315I ranks 4 of 399 untuned. But 76 of the 89 ABL1 mutations fall outside the
 contact set, acting by shifting the DFG-out/DFG-in equilibrium — resistance
@@ -103,6 +113,32 @@ under-scored by this one. Read the in-pocket figure (4 of 13) for how the
 **EGFR flattered the method**: its resistance is dominated by precisely what the
 score models (steric gatekeeper, covalent anchor). One target hid the boundary;
 two revealed it. See `METHODS.md` §3a.
+
+**RpoB tested it the other way, and the prediction held** (EXP-008). Rifampicin
+resistance is overwhelmingly contact-based, so the method should reach it: 88%
+of the WHO high-confidence set falls inside the contact zone against ABL1's 15%,
+same code and same constants. Pocket selection independently recovered the
+rifampicin resistance-determining region, 11 of 17 contact residues inside it.
+
+Note what that is and is not. It is evidence about **scope** — this target's
+resistance is the kind a contact model can see. It is **not** evidence that the
+scoring works, and no baseline has been run on RpoB. The two failures are the
+informative part: H445 (3.8 Å structure, side chain modelled away from the drug,
+6 of 7 variants missed) and **S450L — flagged but rank 26**, for the mutation
+behind ~70% of clinical rifampicin resistance, because it is held by a hydrogen
+bond and the score has no hydrogen-bond term.
+
+## Targets
+
+| target | drug(s) | family | why it is here |
+|---|---|---|---|
+| EGFR | erlotinib, gefitinib, osimertinib | human kinase | the original target; a deep mutational scan exists |
+| ABL1 | imatinib | human kinase | a second target, which revealed the scope limit (EXP-006) |
+| RpoB | rifampicin | **bacterial RNA polymerase** | neither human nor a kinase; resistance is contact-based, so it tests scope the other way (EXP-008) |
+
+Adding a target is adding an entry to `analysis/targets.py`. RpoB needed two
+code changes beyond that: a non-Ensembl coding-sequence source, and a numbering
+offset, because the TB field numbers rpoB six residues lower than UniProt.
 
 ## Writing the paper
 

@@ -257,9 +257,77 @@ def pocket_selection():
           % (path, pk * 100, bg * 100))
 
 
+# ---------------------------------------------------------------- figure 4
+def rpob_vs_abl1():
+    """Contact coverage on the two targets with a published mutation list.
+
+    The comparison IS the message - how much of real, published resistance
+    each target's mechanism puts inside reach of a contact model - so the form
+    is two stacked bars and nothing else. Normalised to percentages because
+    the denominators differ (25 vs 89) and the raw counts would mislead; the
+    counts are on the bars so neither is hidden.
+
+    Blue is "we can score this", grey is "invisible to the method", matching
+    figure 1 exactly, so the two read as one argument.
+    """
+    rp_in, rp_tot = 22, 25
+    ab_in, ab_tot = 13, 89
+
+    rows = [("ABL1 / imatinib<br>"
+             "<span style='font-size:11px'>resistance changes the shape</span>",
+             ab_in, ab_tot),
+            ("RpoB / rifampicin<br>"
+             "<span style='font-size:11px'>resistance breaks a contact</span>",
+             rp_in, rp_tot)]
+    labels = [r[0] for r in rows]
+    inside = [100.0 * r[1] / r[2] for r in rows]
+    outside = [100.0 - v for v in inside]
+
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        y=labels, x=inside, orientation="h", marker=dict(
+            color=BLUE, line=dict(color=SURFACE, width=2)),
+        name="inside the contact zone - APOLLO can score these",
+        hoverinfo="skip"))
+    fig.add_trace(go.Bar(
+        y=labels, x=outside, orientation="h", marker=dict(
+            color=GREY, line=dict(color=SURFACE, width=2)),
+        name="beyond it - invisible to this method", hoverinfo="skip"))
+    fig.update_layout(barmode="stack", bargap=0.45)
+
+    for lab, (_, n_in, n_tot), v in zip(labels, rows, inside):
+        fig.add_annotation(x=v / 2, y=lab, text=f"<b>{n_in} of {n_tot}</b>",
+                           showarrow=False, font=dict(size=14, color="#ffffff"))
+        fig.add_annotation(x=v + (100 - v) / 2, y=lab,
+                           text=f"{n_tot - n_in} of {n_tot}", showarrow=False,
+                           font=dict(size=13, color="#57534e"))
+
+    _frame(fig,
+           "Whether the method can see a target's resistance at all",
+           "Share of each target's published resistance mutations that lie "
+           "within 4 A of the drug.<br>Same method, same constants - the "
+           "difference is which mechanism the resistance uses.",
+           height=400, width=900)
+    fig.update_layout(
+        margin=dict(l=210, r=46, t=108, b=96),
+        showlegend=True,
+        legend=dict(orientation="h", yanchor="bottom", y=-0.3, x=0,
+                    traceorder="reversed", font=dict(size=12, color=INK2)))
+    fig.update_xaxes(range=[0, 100], ticksuffix="%", dtick=25,
+                     showgrid=False, showticklabels=False, linecolor=SURFACE,
+                     ticks="")
+    fig.update_yaxes(tickfont=dict(size=12, color=INK), gridcolor=SURFACE)
+
+    path = os.path.join(OUT, "fig4-rpob-vs-abl1.png")
+    fig.write_image(path, scale=2)
+    print("  %-34s rpob %d/%d vs abl1 %d/%d"
+          % (path, rp_in, rp_tot, ab_in, ab_tot))
+
+
 if __name__ == "__main__":
     print("writing figures to %s/" % OUT)
     abl1_distance()
     baseline()
     pocket_selection()
+    rpob_vs_abl1()
     print("done")

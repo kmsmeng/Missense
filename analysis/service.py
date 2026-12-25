@@ -70,7 +70,9 @@ def _coding_sequence(target):
         t = TARGETS[target]
         seq = fetch_sequence(t["uniprot"])
         try:
-            _cds[target] = fetch_cds(t["transcript"], seq)
+            _cds[target] = fetch_cds(t["transcript"], seq,
+                                     source=t.get("cds_source", "ensembl"),
+                                     offset=t.get("cds_offset", 0))
         except Exception as e:
             raise ServiceError(
                 f"The coding sequence for {target} could not be used: {e}")
@@ -217,6 +219,22 @@ def scores(target, drug, cutoff=4.0):
             "positions": out["positions"], "scored": rows}
 
 
+def literature_name(target, ref, pos, alt):
+    """The mutation as the literature for this target writes it, or None.
+
+    Only RPOB needs this so far. Our internal ruler is UniProt numbering,
+    everywhere, for every target - but the whole TB field numbers rpoB from
+    the H37Rv annotation, six lower, so our S456L is their S450L. Printing
+    only our number would make correct output look wrong to the one audience
+    that can check it; silently switching rulers would break every other
+    module. So both travel, and the UniProt one stays primary.
+    """
+    off = TARGETS[target].get("literature_offset")
+    if not off:
+        return None
+    return f"{ref}{pos + off}{alt}"
+
+
 def triage(target, drug, cutoff=4.0, limit=None):
     """THE primary call: which substitutions are likeliest to break this drug?
 
@@ -279,6 +297,8 @@ def triage(target, drug, cutoff=4.0, limit=None):
         ranked.append({
             "rank": i,
             "name": m["name"],
+            "literature_name": literature_name(target, m["from"], m["position"],
+                                               m["to"]),
             "position": m["position"],
             "from": m["from"],
             "to": m["to"],
@@ -382,7 +402,10 @@ def triage(target, drug, cutoff=4.0, limit=None):
 # ---------- what a lab takes to the bench ----------
 
 EXPORT_COLUMNS = [
-    "rank", "mutation", "position", "ref", "alt", "risk", "label",
+    # literature_mutation is blank for every target whose numbering already
+    # matches UniProt; it only fills in where the field uses another ruler.
+    "rank", "mutation", "literature_mutation", "position", "ref", "alt",
+    "risk", "label",
     "codon", "codon_changes", "codon_factor", "viability_factor",
     "viability_note", "distance_A", "contact_part", "contact_atoms",
     # measured interface geometry (analysis/burial.py). buried_area_A2 is the
@@ -407,6 +430,7 @@ def export_rows(result):
         rows.append({
             "rank": r["rank"],
             "mutation": r["name"],
+            "literature_mutation": r.get("literature_name") or "",
             "position": r["position"],
             "ref": r["from"],
             "alt": r["to"],
